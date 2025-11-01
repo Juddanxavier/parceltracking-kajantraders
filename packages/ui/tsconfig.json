@@ -3,9 +3,25 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "@workspace/ui/*": ["./src/*"]
+      "@workspace/ui/*": [
+        "./src/*"
+      ]
     }
   },
-  "include": ["."],
-  "exclude": ["node_modules", "dist"]
+  "include": [
+    ".",
+    "../../apps/admin/components/app-sidebar.tsx",
+    "../../apps/admin/components/chart-area-interactive.tsx",
+    "../../apps/admin/components/data-table.tsx",
+    "../../apps/admin/components/nav-documents.tsx",
+    "../../apps/admin/components/nav-main.tsx",
+    "../../apps/admin/components/nav-secondary.tsx",
+    "../../apps/admin/components/nav-user.tsx",
+    "../../apps/admin/components/section-cards.tsx",
+    "../../apps/admin/components/site-header.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
 }

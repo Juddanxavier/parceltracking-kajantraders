@@ -1,0 +1,40 @@
+{
+  "name": "@workspace/socket-io",
+  "version": "1.0.0",
+  "description": "Socket.IO package for real-time notifications across all apps",
+  "main": "dist/client-only.js",
+  "types": "dist/client-only.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/client-only.js",
+      "require": "./dist/client-only.js",
+      "types": "./dist/client-only.d.ts"
+    },
+    "./client": {
+      "import": "./dist/client-only.js",
+      "require": "./dist/client-only.js",
+      "types": "./dist/client-only.d.ts"
+    },
+    "./server": {
+      "import": "./dist/server-only.js",
+      "require": "./dist/server-only.js",
+      "types": "./dist/server-only.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/react": "^19.2.2",
+    "typescript": "^5.0.0"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0"
+  }
+}

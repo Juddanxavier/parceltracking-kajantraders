@@ -1,0 +1,14 @@
+{
+  "name": "@workspace/api-client",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./index.ts"
+    }
+  },
+  "dependencies": {
+    "@elysiajs/eden": "^1.4.13"
+  }
+}

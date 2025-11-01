@@ -1,0 +1,38 @@
+{
+  "name": "api",
+  "version": "1.0.50",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "bun build src/index.ts --outdir dist",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:push": "drizzle-kit push",
+    "db:studio": "drizzle-kit studio",
+    "seed:tenants": "node scripts/seed-tenants.js",
+    "seed:tenants:ts": "bun src/test-tenant-setup.ts",
+    "fix:tenants": "bun src/fix-tenant-associations.ts",
+    "debug:tenants": "bun src/debug-tenant-data.ts",
+    "debug:isolation": "bun src/debug-tenant-isolation.ts",
+    "fix:isolation": "bun src/fix-tenant-isolation.ts"
+  },
+  "dependencies": {
+    "@elysiajs/cors": "workspace:*",
+    "@elysiajs/eden": "workspace:*",
+    "@elysiajs/openapi": "workspace:*",
+    "@workspace/notifications": "workspace:*",
+    "@workspace/socket-io": "workspace:*",
+    "better-auth": "^1.3.28",
+    "drizzle-orm": "^0.44.6",
+    "elysia": "workspace:*",
+    "pg": "^8.16.3",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.5",
+    "bun-types": "latest",
+    "drizzle-kit": "^0.28.1"
+  },
+  "module": "src/index.js"
+}

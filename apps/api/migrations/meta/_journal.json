@@ -1,0 +1,83 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1761163443072,
+      "tag": "20251022200403_skinny_boomerang",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1761167709510,
+      "tag": "20251022211509_daffy_mentor",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1761167955792,
+      "tag": "20251022211915_damp_famine",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1761678311343,
+      "tag": "20251028190511_thick_ted_forrester",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1761703125911,
+      "tag": "20251029015845_romantic_songbird",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1761704473713,
+      "tag": "20251029022113_parallel_skin",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1761708487098,
+      "tag": "20251029032807_gifted_whistler",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1761709589684,
+      "tag": "20251029034629_messy_wolf_cub",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1761709663338,
+      "tag": "20251029034743_reflective_otto_octavius",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1761714139412,
+      "tag": "20251029050219_watery_jean_grey",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1761933946516,
+      "tag": "20251031180546_outstanding_gertrude_yorkes",
+      "breakpoints": true
+    }
+  ]
+}

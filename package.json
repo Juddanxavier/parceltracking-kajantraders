@@ -9,9 +9,11 @@
     "format": "prettier --write \"**/*.{ts,tsx,md}\""
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.11",
     "@workspace/eslint-config": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
     "prettier": "^3.6.2",
+    "tailwindcss": "^4.1.11",
     "turbo": "^2.5.5",
     "typescript": "5.7.3"
   },
@@ -22,5 +24,17 @@
   "workspaces": [
     "apps/*",
     "packages/*"
-  ]
+  ],
+  "dependencies": {
+    "@elysiajs/cors": "^1.4.0",
+    "@elysiajs/eden": "^1.4.4",
+    "@elysiajs/openapi": "^1.4.11",
+    "elysia": "^1.4.13"
+  },
+  "resolutions": {
+     "@elysiajs/cors": "^1.4.0",
+    "@elysiajs/eden": "^1.4.4",
+    "@elysiajs/openapi": "^1.4.11",
+    "elysia": "^1.4.13"
+  }
 }
