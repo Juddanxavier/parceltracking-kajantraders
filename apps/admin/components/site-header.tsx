@@ -5,6 +5,7 @@
 import { Button } from '@workspace/ui/components/button';
 import { Separator } from '@workspace/ui/components/separator';
 import { SidebarTrigger } from '@workspace/ui/components/sidebar';
+
 import { SocketNotificationBell } from './socket-notification-bell';
 import { useAuthUser } from '@/hooks/use-auth-user';
 import { UserMenu } from './user-menu';
@@ -33,11 +34,11 @@ export function SiteHeader() {
             <a
               href='https://github.com/shadcn-ui/ui/tree/main/apps/v4/app/(examples)/dashboard'
               rel='noopener noreferrer'
-              target='_blank'
-              className='dark:text-foreground'>
+              target='_blank'>
               GitHub
             </a>
           </Button>
+
           <UserMenu />
         </div>
       </div>

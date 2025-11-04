@@ -4,18 +4,12 @@
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "bun build src/index.ts --outdir dist",
+    "build": "bun build src/index.ts --outdir dist --target node",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
-    "db:studio": "drizzle-kit studio",
-    "seed:tenants": "node scripts/seed-tenants.js",
-    "seed:tenants:ts": "bun src/test-tenant-setup.ts",
-    "fix:tenants": "bun src/fix-tenant-associations.ts",
-    "debug:tenants": "bun src/debug-tenant-data.ts",
-    "debug:isolation": "bun src/debug-tenant-isolation.ts",
-    "fix:isolation": "bun src/fix-tenant-isolation.ts"
+    "cleanup:leads": "bun scripts/cleanup-failed-leads.ts",
+    "migrate:slugs": "bun scripts/add-slug-to-shipments.ts"
   },
   "dependencies": {
     "@elysiajs/cors": "workspace:*",

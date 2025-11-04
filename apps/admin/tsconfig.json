@@ -24,6 +24,9 @@
     ".next/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "../../apps/api/**/*",
+    "../../packages/socket-io/src/server.ts",
+    "../../packages/socket-io/src/database-store.ts"
   ],
 }

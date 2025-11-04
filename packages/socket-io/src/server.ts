@@ -2,6 +2,7 @@
 
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
+import { logger } from './utils/logger';
 import type {
   ServerToClientEvents,
   ClientToServerEvents,
@@ -44,7 +45,7 @@ export class NotificationSocketServer {
 
   private setupEventHandlers() {
     this.io.on('connection', (socket) => {
-      console.log(`Socket connected: ${socket.id}`);
+      logger.debug(`Socket connected: ${socket.id}`);
 
       socket.on('join', async ({ userId, tenantId }) => {
         try {
@@ -73,11 +74,11 @@ export class NotificationSocketServer {
           }
 
           socket.emit('connected', { userId, tenantId });
-          console.log(
+          logger.debug(
             `User ${userId} joined${tenantId ? ` (tenant: ${tenantId})` : ''}`
           );
         } catch (error) {
-          console.error('Error handling join event:', error);
+          logger.error('Error handling join event', error);
           socket.emit('error', { message: 'Failed to join' });
         }
       });
@@ -98,7 +99,7 @@ export class NotificationSocketServer {
             await this.store.markAsRead(userId, notificationId);
           }
         } catch (error) {
-          console.error('Error marking notification as read:', error);
+          logger.error('Error marking notification as read', error);
           socket.emit('error', { message: 'Failed to mark as read' });
         }
       });
@@ -115,7 +116,7 @@ export class NotificationSocketServer {
             await this.store.markAllAsRead(userId);
           }
         } catch (error) {
-          console.error('Error marking all notifications as read:', error);
+          logger.error('Error marking all notifications as read', error);
           socket.emit('error', { message: 'Failed to mark all as read' });
         }
       });
@@ -125,7 +126,7 @@ export class NotificationSocketServer {
         if (userId) {
           this.handleUserLeave(socket, userId);
         }
-        console.log(`Socket disconnected: ${socket.id}`);
+        logger.debug(`Socket disconnected: ${socket.id}`);
       });
     });
   }
@@ -170,9 +171,11 @@ export class NotificationSocketServer {
 
       // Send to all user's connected sockets
       this.io.to(`user:${userId}`).emit('notification', notification);
-      console.log(`Notification sent to user ${userId}:`, notification.title);
+      logger.debug(
+        `Notification sent to user ${userId}: ${notification.title}`
+      );
     } catch (error) {
-      console.error('Error sending notification to user:', error);
+      logger.error('Error sending notification to user', error);
     }
   }
 
@@ -185,7 +188,7 @@ export class NotificationSocketServer {
       // Get all users in the tenant
       const tenantUserSet = this.tenantUsers.get(tenantId);
       if (!tenantUserSet || tenantUserSet.size === 0) {
-        console.log(`No users connected for tenant ${tenantId}`);
+        logger.debug(`No users connected for tenant ${tenantId}`);
         return;
       }
 
@@ -195,11 +198,11 @@ export class NotificationSocketServer {
         await this.sendToUser(userId, userNotification);
       }
 
-      console.log(
+      logger.debug(
         `Notification sent to tenant ${tenantId} (${tenantUserSet.size} users)`
       );
     } catch (error) {
-      console.error('Error sending notification to tenant:', error);
+      logger.error('Error sending notification to tenant', error);
     }
   }
 
@@ -216,9 +219,11 @@ export class NotificationSocketServer {
 
       // Broadcast to all connected sockets
       this.io.emit('notification', notification);
-      console.log('Notification broadcasted to all users:', notification.title);
+      logger.debug(
+        `Notification broadcasted to all users: ${notification.title}`
+      );
     } catch (error) {
-      console.error('Error broadcasting notification:', error);
+      logger.error('Error broadcasting notification', error);
     }
   }
 

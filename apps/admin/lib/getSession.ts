@@ -5,7 +5,7 @@ import { headers, cookies } from 'next/headers';
 const AUTH_API_URL =
   process.env.NEXT_PUBLIC_AUTH_URL || 'http://localhost:8000';
 
-interface User {
+export interface User {
   id: string;
   email: string;
   name?: string;

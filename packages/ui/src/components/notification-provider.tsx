@@ -14,7 +14,7 @@ export const NotificationProvider = ({
   return (
     <>
       {children}
-      <Toaster richColors position='top-right' />
+      <Toaster richColors position='bottom-right' />
     </>
   );
 };

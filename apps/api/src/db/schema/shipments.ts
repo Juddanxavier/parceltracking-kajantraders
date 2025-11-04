@@ -1,0 +1,184 @@
+/** @format */
+
+import {
+  pgTable,
+  text,
+  timestamp,
+  boolean,
+  index,
+  pgEnum,
+  json,
+  integer,
+} from 'drizzle-orm/pg-core';
+import { relations } from 'drizzle-orm';
+import { z } from 'zod';
+import { user } from './user';
+import { tenant } from './tenant';
+
+export const carrierEnum = pgEnum('carrier', [
+  'fedex',
+  'ups',
+  'dhl',
+  'usps',
+  'shippo',
+]);
+
+export const shipmentStatusEnum = pgEnum('shipment_status', [
+  'pending',
+  'in_transit',
+  'delivered',
+  'exception',
+  'cancelled',
+]);
+
+export const shipmentLifecycleEnum = pgEnum('shipment_lifecycle', [
+  'active', // Normal tracking
+  'completed', // Delivered + grace period over
+  'archived', // Moved to cold storage
+  'deleted', // Marked for deletion
+]);
+
+export const shipment = pgTable(
+  'shipments',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    tenantId: text('tenant_id').references(() => tenant.id, {
+      onDelete: 'cascade',
+    }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    assignedTo: text('assigned_to').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    trackingNumber: text('tracking_number').notNull(),
+    whitelabelCode: text('whitelabel_code').notNull().unique(),
+    slug: text('slug').notNull().unique(), // URL-friendly slug for tracking
+    carrier: carrierEnum('carrier').notNull(),
+
+    // Addresses as JSON (populated from carrier API)
+    originAddress: json('origin_address').$type<{
+      street?: string;
+      city?: string;
+      state?: string;
+      zip?: string;
+      country?: string;
+    }>(),
+    destinationAddress: json('destination_address').$type<{
+      street?: string;
+      city?: string;
+      state?: string;
+      zip?: string;
+      country?: string;
+    }>(),
+
+    // Status & Tracking
+    status: shipmentStatusEnum('status').default('pending').notNull(),
+    currentLocation: text('current_location'),
+    estimatedDelivery: timestamp('estimated_delivery'),
+    actualDelivery: timestamp('actual_delivery'),
+
+    // Tracking History & Webhooks
+    trackingEvents: json('tracking_events')
+      .$type<
+        Array<{
+          timestamp: string;
+          status: string;
+          description: string;
+          location?: string;
+          carrier: string;
+        }>
+      >()
+      .default([]),
+    webhookData: json('webhook_data').$type<Record<string, any>>(),
+    lastTracked: timestamp('last_tracked'),
+
+    // Metadata
+    metadata: json('metadata').$type<Record<string, any>>(),
+    accessCount: integer('access_count').default(0).notNull(),
+    isActive: boolean('is_active').default(true).notNull(),
+
+    // Lifecycle management
+    lifecycle: shipmentLifecycleEnum('lifecycle').default('active').notNull(),
+    completedAt: timestamp('completed_at'),
+    archivedAt: timestamp('archived_at'),
+    expiresAt: timestamp('expires_at'), // When to delete
+
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tenantIdx: index('shipment_tenant_idx').on(table.tenantId),
+    userIdx: index('shipment_user_idx').on(table.userId),
+    assignedToIdx: index('shipment_assigned_to_idx').on(table.assignedTo),
+    trackingNumberIdx: index('shipment_tracking_number_idx').on(
+      table.trackingNumber
+    ),
+    whitelabelCodeIdx: index('shipment_whitelabel_code_idx').on(
+      table.whitelabelCode
+    ),
+    slugIdx: index('shipment_slug_idx').on(table.slug),
+    carrierIdx: index('shipment_carrier_idx').on(table.carrier),
+    statusIdx: index('shipment_status_idx').on(table.status),
+    createdAtIdx: index('shipment_created_at_idx').on(table.createdAt),
+  })
+);
+
+// Zod schemas
+export const addressSchema = z.object({
+  street: z.string().min(1),
+  city: z.string().min(1),
+  state: z.string().min(1),
+  zip: z.string().min(1),
+  country: z.string().min(1),
+});
+
+export const trackingEventSchema = z.object({
+  timestamp: z.string(),
+  status: z.string(),
+  description: z.string(),
+  location: z.string().optional(),
+  carrier: z.string(),
+});
+
+export const insertShipmentSchema = z.object({
+  trackingNumber: z.string().min(1),
+  carrier: z.enum(['fedex', 'ups', 'dhl', 'usps', 'shippo']),
+});
+
+export const updateShipmentSchema = insertShipmentSchema.partial();
+
+// Relations
+export const shipmentRelations = relations(shipment, ({ one }) => ({
+  user: one(user, {
+    fields: [shipment.userId],
+    references: [user.id],
+  }),
+  tenant: one(tenant, {
+    fields: [shipment.tenantId],
+    references: [tenant.id],
+  }),
+  assignedUser: one(user, {
+    fields: [shipment.assignedTo],
+    references: [user.id],
+  }),
+}));
+
+// Type exports
+export type Shipment = typeof shipment.$inferSelect;
+export type NewShipment = typeof shipment.$inferInsert;
+export type UpdateShipment = z.infer<typeof updateShipmentSchema>;
+export type Address = z.infer<typeof addressSchema>;
+export type TrackingEvent = z.infer<typeof trackingEventSchema>;
+export type ShipmentStatus =
+  | 'pending'
+  | 'in_transit'
+  | 'delivered'
+  | 'exception'
+  | 'cancelled';
+export type Carrier = 'fedex' | 'ups' | 'dhl' | 'usps' | 'shippo';

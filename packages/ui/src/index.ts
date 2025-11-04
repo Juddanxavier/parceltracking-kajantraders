@@ -17,6 +17,13 @@ export * from './components/badge';
 export * from './components/popover';
 export * from './components/scroll-area';
 export * from './components/separator';
+export * from './components/dropdown-menu';
+export * from './components/switch';
+
+export * from './components/input';
+export * from './components/label';
+export * from './components/select';
+export * from './components/tabs';
 
 // Data Table exports
 export * from './components/data-table';
@@ -24,6 +31,5 @@ export * from './components/data-table-column-header';
 export * from './components/data-table-row-actions';
 export * from './components/data-table-toolbar';
 export * from './components/data-table-pagination';
-export * from './components/data-table-example';
 export * from './hooks/use-data-table';
 export * from './hooks/use-optimistic-table';

@@ -10,24 +10,21 @@ import {
   CardHeader,
   CardTitle,
 } from '@workspace/ui/components/card';
+import { api } from '@workspace/api-client';
 
 export default function NotificationsPage() {
   const sendTestNotification = async (
     type: 'info' | 'success' | 'warning' | 'error'
   ) => {
     try {
-      await fetch('http://localhost:8000/notifications/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: crypto.randomUUID(),
-          type,
-          title: `Test ${type} notification`,
-          message: `This is a test ${type} notification message`,
-          timestamp: Date.now(),
-          userId: 'user-123',
-          tenantId: 'tenant-456',
-        }),
+      await api.notifications.send.post({
+        id: crypto.randomUUID(),
+        type,
+        title: `Test ${type} notification`,
+        message: `This is a test ${type} notification message`,
+        timestamp: Date.now(),
+        userId: 'user-123',
+        tenantId: 'tenant-456',
       });
     } catch (error) {
       console.error('Failed to send notification:', error);
@@ -36,18 +33,14 @@ export default function NotificationsPage() {
 
   const sendUserNotification = async () => {
     try {
-      await fetch('http://localhost:8000/notifications/send-to-user/user-123', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: crypto.randomUUID(),
-          type: 'info',
-          title: 'Personal notification',
-          message: 'This notification is sent only to you',
-          timestamp: Date.now(),
-          userId: 'user-123',
-          tenantId: 'tenant-456',
-        }),
+      await api.notifications['send-to-user']({ id: 'user-123' }).post({
+        id: crypto.randomUUID(),
+        type: 'info',
+        title: 'Personal notification',
+        message: 'This notification is sent only to you',
+        timestamp: Date.now(),
+        userId: 'user-123',
+        tenantId: 'tenant-456',
       });
     } catch (error) {
       console.error('Failed to send user notification:', error);
@@ -56,21 +49,14 @@ export default function NotificationsPage() {
 
   const sendTenantNotification = async () => {
     try {
-      await fetch(
-        'http://localhost:8000/notifications/send-to-tenant/tenant-456',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: crypto.randomUUID(),
-            type: 'success',
-            title: 'Tenant notification',
-            message: 'This notification is sent to all users in your tenant',
-            timestamp: Date.now(),
-            tenantId: 'tenant-456',
-          }),
-        }
-      );
+      await api.notifications['send-to-tenant']({ id: 'tenant-456' }).post({
+        id: crypto.randomUUID(),
+        type: 'success',
+        title: 'Tenant notification',
+        message: 'This notification is sent to all users in your tenant',
+        timestamp: Date.now(),
+        tenantId: 'tenant-456',
+      });
     } catch (error) {
       console.error('Failed to send tenant notification:', error);
     }

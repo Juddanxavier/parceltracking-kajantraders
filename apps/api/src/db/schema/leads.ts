@@ -19,6 +19,13 @@ export const leadStatusEnum = pgEnum('lead_status', [
   'failed',
 ]);
 
+export const leadLifecycleEnum = pgEnum('lead_lifecycle', [
+  'active', // Normal lead processing
+  'completed', // Converted/Failed + grace period over
+  'archived', // Moved to cold storage
+  'deleted', // Marked for deletion
+]);
+
 export const lead = pgTable(
   'leads',
   {
@@ -44,6 +51,13 @@ export const lead = pgTable(
     isDeleted: boolean('is_deleted').default(false).notNull(),
     convertedAt: timestamp('converted_at'),
     deletedAt: timestamp('deleted_at'),
+
+    // Lifecycle management
+    lifecycle: leadLifecycleEnum('lifecycle').default('active').notNull(),
+    completedAt: timestamp('completed_at'),
+    archivedAt: timestamp('archived_at'),
+    expiresAt: timestamp('expires_at'), // When to delete
+    failedAt: timestamp('failed_at'), // When lead was marked as failed
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at')
       .defaultNow()

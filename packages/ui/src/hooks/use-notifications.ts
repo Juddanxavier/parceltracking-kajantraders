@@ -30,7 +30,7 @@ export const useNotifications = (options: UseNotificationsOptions) => {
     userId,
     tenantId,
     autoConnect = true,
-    apiUrl = 'http://localhost:8000',
+    apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000',
   } = options;
   const [isConnected, setIsConnected] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -69,7 +69,7 @@ export const useNotifications = (options: UseNotificationsOptions) => {
         }
       }
     } catch (error) {
-      console.error('Failed to fetch notifications:', error);
+      // Failed to fetch notifications - error handled silently
     } finally {
       setIsLoading(false);
     }
@@ -83,7 +83,7 @@ export const useNotifications = (options: UseNotificationsOptions) => {
         credentials: 'include',
       });
     } catch (error) {
-      console.error('Failed to mark notification as read:', error);
+      // Failed to mark notification as read - error handled silently
     }
   };
 
@@ -95,7 +95,7 @@ export const useNotifications = (options: UseNotificationsOptions) => {
         credentials: 'include',
       });
     } catch (error) {
-      console.error('Failed to mark all notifications as read:', error);
+      // Failed to mark all notifications as read - error handled silently
     }
   };
 
@@ -154,7 +154,7 @@ export const useNotifications = (options: UseNotificationsOptions) => {
           }
         }
       } catch (error) {
-        console.error('Failed to parse notification message:', error);
+        // Failed to parse notification message - error handled silently
       }
     };
 
@@ -163,14 +163,12 @@ export const useNotifications = (options: UseNotificationsOptions) => {
       // Auto-reconnect after 3 seconds if it was an unexpected close
       if (autoConnect && userId) {
         reconnectTimeoutRef.current = setTimeout(() => {
-          console.log('Attempting to reconnect WebSocket...');
           connect();
         }, 3000);
       }
     };
 
     ws.onerror = (error) => {
-      console.error('WebSocket error:', error);
       setIsConnected(false);
     };
   };
@@ -192,7 +190,7 @@ export const useNotifications = (options: UseNotificationsOptions) => {
             })
           );
         } catch (error) {
-          console.warn('Failed to send unsubscribe message:', error);
+          // Failed to send unsubscribe message - error handled silently
         }
       }
       wsRef.current.close();

@@ -63,7 +63,7 @@ export const useNotificationSocket = (
       socket.disconnect();
     }
 
-    console.log('Connecting to Socket.IO server:', url);
+    // Connecting to Socket.IO server
     const newSocket = io(url, {
       withCredentials: true,
       transports: ['websocket', 'polling'],
@@ -72,7 +72,6 @@ export const useNotificationSocket = (
     });
 
     newSocket.on('connect', () => {
-      console.log('Socket.IO connected');
       setIsConnected(true);
 
       // Join user room
@@ -82,25 +81,20 @@ export const useNotificationSocket = (
     newSocket.on(
       'connected',
       ({ userId: connectedUserId, tenantId: connectedTenantId }) => {
-        console.log(
-          `Joined as user ${connectedUserId}${connectedTenantId ? ` in tenant ${connectedTenantId}` : ''}`
-        );
+        // Successfully joined
       }
     );
 
     newSocket.on('notification', (notification: Notification) => {
-      console.log('Received notification:', notification);
       setNotifications((prev: Notification[]) => [notification, ...prev]);
       onNotification?.(notification);
     });
 
     newSocket.on('error', (error: { message: string; code?: string }) => {
-      console.error('Socket.IO error:', error);
       onError?.(error);
     });
 
     newSocket.on('disconnect', (reason: string) => {
-      console.log('Socket.IO disconnected:', reason);
       setIsConnected(false);
 
       // Don't reconnect if we're manually disconnecting or if server initiated disconnect
@@ -113,12 +107,9 @@ export const useNotificationSocket = (
 
       // Only reconnect on unexpected disconnections and if we still have a userId
       if (autoConnect && userId && !reconnectTimeoutRef.current) {
-        console.log('Scheduling reconnection in 3 seconds...');
         reconnectTimeoutRef.current = setTimeout(() => {
           reconnectTimeoutRef.current = null;
           if (userId && autoConnect) {
-            // Double-check conditions
-            console.log('Attempting to reconnect...');
             connect();
           }
         }, 3000);
@@ -126,17 +117,13 @@ export const useNotificationSocket = (
     });
 
     newSocket.on('connect_error', (error: Error) => {
-      console.error('Socket.IO connection error:', error);
       setIsConnected(false);
 
       // Only retry if we don't already have a reconnection scheduled
       if (autoConnect && userId && !reconnectTimeoutRef.current) {
-        console.log('Scheduling connection retry in 5 seconds...');
         reconnectTimeoutRef.current = setTimeout(() => {
           reconnectTimeoutRef.current = null;
           if (userId && autoConnect) {
-            // Double-check conditions
-            console.log('Retrying connection...');
             connect();
           }
         }, 5000);
@@ -154,8 +141,6 @@ export const useNotificationSocket = (
     }
 
     if (socket) {
-      console.log('Disconnecting Socket.IO...');
-
       // Remove all listeners to prevent memory leaks
       socket.removeAllListeners();
 
@@ -221,10 +206,10 @@ export const useNotificationSocket = (
           prev.filter((notif: Notification) => notif.id !== notificationId)
         );
       } else {
-        console.error('Failed to delete notification');
+        // Failed to delete notification
       }
     } catch (error) {
-      console.error('Error deleting notification:', error);
+      // Error deleting notification
     }
   }, []);
 
@@ -243,10 +228,10 @@ export const useNotificationSocket = (
         // Clear local state
         setNotifications([]);
       } else {
-        console.error('Failed to clear all notifications');
+        // Failed to clear all notifications
       }
     } catch (error) {
-      console.error('Error clearing all notifications:', error);
+      // Error clearing all notifications
     }
   }, []);
 

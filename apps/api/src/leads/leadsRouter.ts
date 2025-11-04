@@ -1,14 +1,30 @@
 /** @format */
 
 import Elysia, { t } from 'elysia';
+import {
+  eq,
+  and,
+  or,
+  desc,
+  asc,
+  count,
+  ilike,
+  inArray,
+  isNotNull,
+} from 'drizzle-orm';
+
 import { db } from '../db';
 import { lead, type NewLead, type LeadStatus } from '../db/schema/leads';
 import { user } from '../db/schema/user';
 import { tenant } from '../db/schema/tenant';
-import { eq, and, desc, asc, count, ilike, inArray } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+
+// Create alias for assigned user to avoid conflicts in joins
+const assignedUser = alias(user, 'assigned_user');
 import { betterAuthPlugins } from '../http/plugins/better-auth';
 import { auth } from '../auth';
-import { cleanupService } from '../services/cleanup';
+import { cleanupService, LeadLifecycleService } from '../services/cleanup';
+import { logger } from '../utils/logger';
 
 // Types for better type safety
 interface AuthenticatedUser {
@@ -21,7 +37,7 @@ interface AuthSession {
   user: AuthenticatedUser;
 }
 
-// Helper function to build tenant-aware conditions with better type safety
+// Helper function to build role-based access conditions for leads
 const buildLeadConditions = (
   session: AuthSession,
   leadId?: string,
@@ -29,7 +45,7 @@ const buildLeadConditions = (
 ) => {
   const conditions = [eq(lead.isDeleted, false)];
 
-  // Add tenant filter if tenantId exists
+  // Tenant isolation - always apply if user has tenantId
   if (session.user.tenantId) {
     conditions.push(eq(lead.tenantId, session.user.tenantId));
   }
@@ -42,8 +58,51 @@ const buildLeadConditions = (
     conditions.push(eq(lead.isArchived, includeArchived));
   }
 
-  // For non-admin users, also filter by userId
-  if (session.user.role !== 'admin') {
+  // Role-based access control for leads
+  if (session.user.role === 'admin') {
+    // Global admin: can see all leads (no additional conditions)
+  } else if (session.user.role === 'moderator' && session.user.tenantId) {
+    // Tenant admin: can see all leads in their tenant (tenant condition already applied above)
+  } else {
+    // Regular user: can see leads they created OR leads assigned to them
+    const userConditions = or(
+      eq(lead.userId, session.user.id), // Leads they created
+      eq(lead.assignedTo, session.user.id) // Leads assigned to them
+    );
+    if (userConditions) {
+      conditions.push(userConditions);
+    }
+  }
+
+  return conditions;
+};
+
+// Helper function to check if user can assign leads
+const canAssignLeads = (session: AuthSession): boolean => {
+  return session.user.role === 'admin' || session.user.role === 'moderator';
+};
+
+// Helper function to check if user can update leads
+const canUpdateLeads = (session: AuthSession): boolean => {
+  return session.user.role === 'admin' || session.user.role === 'moderator';
+};
+
+// Helper function to build conditions for leads user can delete
+const buildDeleteLeadConditions = (session: AuthSession, leadId: string) => {
+  const conditions = [eq(lead.isDeleted, false), eq(lead.id, leadId)];
+
+  // Add tenant filter if tenantId exists
+  if (session.user.tenantId) {
+    conditions.push(eq(lead.tenantId, session.user.tenantId));
+  }
+
+  // Role-based delete permissions
+  if (session.user.role === 'admin') {
+    // Global admin: can delete any lead (no additional conditions)
+  } else if (session.user.role === 'moderator' && session.user.tenantId) {
+    // Tenant admin: can delete any lead in their tenant (tenant condition already applied above)
+  } else {
+    // Regular user: can only delete leads they created
     conditions.push(eq(lead.userId, session.user.id));
   }
 
@@ -51,18 +110,10 @@ const buildLeadConditions = (
 };
 
 // Helper function to validate session and return typed session
-const validateSession = async (headers: Headers) => {
+const validateSession = async (headers: Headers): Promise<AuthSession> => {
   const session = await auth.api.getSession({ headers });
   if (!session) {
-    // For debugging: create a mock session if no session exists
-    console.log('⚠️ No session found, creating mock session for debugging');
-    return {
-      user: {
-        id: 'U3vqPrQWcUgU06Pwzw8vLCZ8GoxY5ndx', // Use the existing test user ID
-        role: 'admin',
-        tenantId: undefined, // No tenant restriction for admin
-      },
-    } as AuthSession;
+    throw new Error('Authentication required');
   }
   return session as AuthSession;
 };
@@ -212,13 +263,16 @@ export const createLeadsRouter = (notificationServer?: any) =>
                 deletedAt: lead.deletedAt,
                 createdAt: lead.createdAt,
                 updatedAt: lead.updatedAt,
-                userName: user.name,
-                userEmail: user.email,
+                createdByUser: user.name,
+                createdByEmail: user.email,
+                assignedUserName: assignedUser.name,
+                assignedUserEmail: assignedUser.email,
                 tenantName: tenant.name,
                 tenantCode: tenant.code,
               })
               .from(lead)
               .leftJoin(user, eq(lead.userId, user.id))
+              .leftJoin(assignedUser, eq(lead.assignedTo, assignedUser.id))
               .leftJoin(tenant, eq(lead.tenantId, tenant.id))
               .where(and(...conditions))
               .orderBy(orderBy)
@@ -247,7 +301,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error fetching leads:', err);
+          logger.error('Error fetching leads', err);
           set.status = 500;
           return {
             success: false,
@@ -314,7 +368,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error fetching lead:', err);
+          logger.error('Error fetching lead', err);
           set.status = 500;
           return {
             success: false,
@@ -341,19 +395,61 @@ export const createLeadsRouter = (notificationServer?: any) =>
         try {
           const session = await validateSession(headers);
 
-          // Validate assignedTo user exists if provided
+          // Validate assignedTo user exists and assignment permissions
           if (body.assignedTo) {
-            const assignedUser = await db
-              .select({ id: user.id })
+            // Check if user can assign leads
+            if (!canAssignLeads(session)) {
+              set.status = 403;
+              return {
+                success: false,
+                error: 'Only admins and moderators can assign leads',
+                status: 403,
+              };
+            }
+
+            const assignedUserData = await db
+              .select({
+                id: user.id,
+                role: user.role,
+                tenantId: user.tenantId,
+              })
               .from(user)
               .where(eq(user.id, body.assignedTo))
               .limit(1);
 
-            if (assignedUser.length === 0) {
+            if (assignedUserData.length === 0) {
               set.status = 400;
               return {
                 success: false,
                 error: 'Assigned user not found',
+                status: 400,
+              };
+            }
+
+            const assignedUserInfo = assignedUserData[0];
+
+            // Ensure assigned user is admin/moderator
+            if (
+              assignedUserInfo.role !== 'admin' &&
+              assignedUserInfo.role !== 'moderator'
+            ) {
+              set.status = 400;
+              return {
+                success: false,
+                error: 'Leads can only be assigned to admins or moderators',
+                status: 400,
+              };
+            }
+
+            // Ensure assigned user is in the same tenant (if applicable)
+            if (
+              session.user.tenantId &&
+              assignedUserInfo.tenantId !== session.user.tenantId
+            ) {
+              set.status = 400;
+              return {
+                success: false,
+                error: 'Cannot assign lead to user from different tenant',
                 status: 400,
               };
             }
@@ -389,7 +485,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error creating lead:', err);
+          logger.error('Error creating lead', err);
           set.status = 500;
           return {
             success: false,
@@ -416,6 +512,16 @@ export const createLeadsRouter = (notificationServer?: any) =>
         try {
           const session = await validateSession(headers);
 
+          // Check if user can update leads
+          if (!canUpdateLeads(session)) {
+            set.status = 403;
+            return {
+              success: false,
+              error: 'Only admins and moderators can update leads',
+              status: 403,
+            };
+          }
+
           // Check if lead exists and user has access
           const existingLead = await db
             .select({ id: lead.id })
@@ -428,19 +534,61 @@ export const createLeadsRouter = (notificationServer?: any) =>
             return { success: false, error: 'Lead not found', status: 404 };
           }
 
-          // Validate assignedTo user exists if provided
+          // Validate assignedTo user exists and assignment permissions
           if (body.assignedTo) {
-            const assignedUser = await db
-              .select({ id: user.id })
+            // Check if user can assign leads
+            if (!canAssignLeads(session)) {
+              set.status = 403;
+              return {
+                success: false,
+                error: 'Only admins and moderators can assign leads',
+                status: 403,
+              };
+            }
+
+            const assignedUserData = await db
+              .select({
+                id: user.id,
+                role: user.role,
+                tenantId: user.tenantId,
+              })
               .from(user)
               .where(eq(user.id, body.assignedTo))
               .limit(1);
 
-            if (assignedUser.length === 0) {
+            if (assignedUserData.length === 0) {
               set.status = 400;
               return {
                 success: false,
                 error: 'Assigned user not found',
+                status: 400,
+              };
+            }
+
+            const assignedUserInfo = assignedUserData[0];
+
+            // Ensure assigned user is admin/moderator
+            if (
+              assignedUserInfo.role !== 'admin' &&
+              assignedUserInfo.role !== 'moderator'
+            ) {
+              set.status = 400;
+              return {
+                success: false,
+                error: 'Leads can only be assigned to admins or moderators',
+                status: 400,
+              };
+            }
+
+            // Ensure assigned user is in the same tenant (if applicable)
+            if (
+              session.user.tenantId &&
+              assignedUserInfo.tenantId !== session.user.tenantId
+            ) {
+              set.status = 400;
+              return {
+                success: false,
+                error: 'Cannot assign lead to user from different tenant',
                 status: 400,
               };
             }
@@ -467,7 +615,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error updating lead:', err);
+          logger.error('Error updating lead', err);
           set.status = 500;
           return {
             success: false,
@@ -494,6 +642,16 @@ export const createLeadsRouter = (notificationServer?: any) =>
       async ({ params: { id }, body, request: { headers }, set }) => {
         try {
           const session = await validateSession(headers);
+
+          // Check if user can update lead status
+          if (!canUpdateLeads(session)) {
+            set.status = 403;
+            return {
+              success: false,
+              error: 'Only admins and moderators can change lead status',
+              status: 403,
+            };
+          }
 
           // Perform automatic cleanup before processing
           await cleanupService.performCleanup();
@@ -586,7 +744,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
                 }
               }
             } catch (error) {
-              console.warn('Error sending notification:', error);
+              logger.warn('Error sending notification', error);
             }
           }
 
@@ -605,7 +763,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error updating lead status:', err);
+          logger.error('Error updating lead status', err);
           set.status = 500;
           return {
             success: false,
@@ -633,6 +791,16 @@ export const createLeadsRouter = (notificationServer?: any) =>
         try {
           const session = await validateSession(headers);
           const { archived } = body;
+
+          // Check if user can archive leads
+          if (!canUpdateLeads(session)) {
+            set.status = 403;
+            return {
+              success: false,
+              error: 'Only admins and moderators can archive leads',
+              status: 403,
+            };
+          }
 
           // Check if lead exists first
           const existingLead = await db
@@ -677,7 +845,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error archiving lead:', err);
+          logger.error('Error archiving lead', err);
           set.status = 500;
           return {
             success: false,
@@ -708,19 +876,29 @@ export const createLeadsRouter = (notificationServer?: any) =>
           // Perform automatic cleanup before processing
           await cleanupService.performCleanup();
 
-          // Check if lead exists and is not already deleted
+          // Check if lead exists and user can delete it (only their own leads)
           const existingLead = await db
             .select({
               id: lead.id,
               isDeleted: lead.isDeleted,
+              userId: lead.userId,
             })
             .from(lead)
-            .where(and(...buildLeadConditions(session, id)))
+            .where(and(...buildDeleteLeadConditions(session, id)))
             .limit(1);
 
           if (existingLead.length === 0) {
             set.status = 404;
-            return { success: false, error: 'Lead not found', status: 404 };
+            const errorMessage =
+              session.user.role === 'user'
+                ? 'Lead not found or you can only delete leads you created'
+                : 'Lead not found or access denied';
+
+            return {
+              success: false,
+              error: errorMessage,
+              status: 404,
+            };
           }
 
           if (existingLead[0].isDeleted) {
@@ -751,7 +929,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error deleting lead:', err);
+          logger.error('Error deleting lead', err);
           set.status = 500;
           return {
             success: false,
@@ -823,17 +1001,17 @@ export const createLeadsRouter = (notificationServer?: any) =>
           ]);
 
           const totalLeads = statusStats.reduce(
-            (sum, stat) => sum + stat.count,
+            (sum: number, stat: any) => sum + stat.count,
             0
           );
           const convertedLeads =
-            statusStats.find((s) => s.status === 'converted')?.count || 0;
+            statusStats.find((s: any) => s.status === 'converted')?.count || 0;
           const conversionRate =
             totalLeads > 0 ? (convertedLeads / totalLeads) * 100 : 0;
           const archivedLeads =
-            archivedStats.find((s) => s.isArchived)?.count || 0;
+            archivedStats.find((s: any) => s.isArchived)?.count || 0;
           const activeLeads =
-            archivedStats.find((s) => !s.isArchived)?.count || 0;
+            archivedStats.find((s: any) => !s.isArchived)?.count || 0;
           const recentLeads = recentStats[0]?.count || 0;
 
           return {
@@ -856,7 +1034,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error fetching lead stats:', err);
+          logger.error('Error fetching lead stats', err);
           set.status = 500;
           return {
             success: false,
@@ -875,14 +1053,13 @@ export const createLeadsRouter = (notificationServer?: any) =>
       }
     )
 
-    // Manual cleanup endpoint (admin only)
+    // Manual cleanup endpoint (admin only) - Legacy
     .post(
       '/cleanup',
       async ({ request: { headers }, set }) => {
         try {
           const session = await validateSession(headers);
 
-          // Only allow admin users to run manual cleanup
           if (session.user.role !== 'admin') {
             set.status = 403;
             return {
@@ -904,7 +1081,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error during manual cleanup:', err);
+          logger.error('Error during manual cleanup', err);
           set.status = 500;
           return {
             success: false,
@@ -916,9 +1093,126 @@ export const createLeadsRouter = (notificationServer?: any) =>
       {
         detail: {
           tags: ['leads'],
-          summary: 'Manual cleanup of old leads (Admin only)',
+          summary: 'Manual cleanup of old leads (Admin only) - Legacy',
           description:
-            'Manually trigger cleanup of old deleted and converted leads. Admin access required.',
+            'Legacy cleanup endpoint. Use /lifecycle/process for new lifecycle management.',
+        },
+      }
+    )
+
+    // Lead lifecycle management endpoints (Admin only)
+    .post(
+      '/lifecycle/process',
+      async ({ request: { headers }, set }) => {
+        try {
+          const session = await validateSession(headers);
+
+          if (session.user.role !== 'admin') {
+            set.status = 403;
+            return { success: false, error: 'Admin access required' };
+          }
+
+          const results = await LeadLifecycleService.processLifecycle();
+
+          return {
+            success: true,
+            data: results,
+            message: 'Lead lifecycle processing completed',
+          };
+        } catch (err) {
+          logger.error('Error processing lead lifecycle', err);
+          set.status = 500;
+          return { success: false, error: 'Internal server error' };
+        }
+      },
+      {
+        detail: {
+          tags: ['leads'],
+          summary: 'Process lead lifecycle (Admin only)',
+          description:
+            'Move leads through lifecycle stages: active -> completed -> archived -> deleted',
+        },
+      }
+    )
+
+    .get(
+      '/lifecycle/stats',
+      async ({ request: { headers }, set }) => {
+        try {
+          const session = await validateSession(headers);
+
+          if (session.user.role !== 'admin') {
+            set.status = 403;
+            return { success: false, error: 'Admin access required' };
+          }
+
+          const stats = await LeadLifecycleService.getLifecycleStats();
+
+          return {
+            success: true,
+            data: stats,
+            message: 'Lead lifecycle statistics retrieved',
+          };
+        } catch (err) {
+          logger.error('Error getting lifecycle stats', err);
+          set.status = 500;
+          return { success: false, error: 'Internal server error' };
+        }
+      },
+      {
+        detail: {
+          tags: ['leads'],
+          summary: 'Get lead lifecycle statistics (Admin only)',
+          description: 'Get breakdown of leads by lifecycle stage and status',
+        },
+      }
+    )
+
+    .delete(
+      '/lifecycle/cleanup/:status/:days',
+      async ({ params: { status, days }, request: { headers }, set }) => {
+        try {
+          const session = await validateSession(headers);
+
+          if (session.user.role !== 'admin') {
+            set.status = 403;
+            return { success: false, error: 'Admin access required' };
+          }
+
+          if (status !== 'converted' && status !== 'failed') {
+            set.status = 400;
+            return {
+              success: false,
+              error: 'Status must be "converted" or "failed"',
+            };
+          }
+
+          const deletedCount = await LeadLifecycleService.forceCleanupByStatus(
+            status as 'converted' | 'failed',
+            parseInt(days)
+          );
+
+          return {
+            success: true,
+            data: { deletedCount },
+            message: `Deleted ${deletedCount} ${status} leads older than ${days} days`,
+          };
+        } catch (err) {
+          logger.error('Error in force cleanup', err);
+          set.status = 500;
+          return { success: false, error: 'Internal server error' };
+        }
+      },
+      {
+        params: t.Object({
+          status: t.String(),
+          days: t.String(),
+        }),
+        detail: {
+          tags: ['leads'],
+          summary: 'Force cleanup leads by status (Admin only)',
+          description:
+            'Immediately delete converted or failed leads older than specified days',
         },
       }
     )
@@ -999,7 +1293,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          console.error('Error in bulk operation:', err);
+          logger.error('Error in bulk operation', err);
           set.status = 500;
           return {
             success: false,
@@ -1022,6 +1316,64 @@ export const createLeadsRouter = (notificationServer?: any) =>
           summary: 'Bulk operations on leads',
           description:
             'Perform bulk archive, unarchive, or delete operations on multiple leads.',
+        },
+      }
+    )
+
+    // Get users for lead assignment (Admin/Moderator only)
+    .get(
+      '/users/assignable',
+      async ({ request: { headers }, set }) => {
+        try {
+          const session = await validateSession(headers);
+
+          if (!canAssignLeads(session)) {
+            set.status = 403;
+            return {
+              success: false,
+              error: 'Only admins and moderators can view assignable users',
+            };
+          }
+
+          // Build conditions for users that can be assigned leads (admin/moderator only)
+          const conditions = [
+            eq(user.isActive, true),
+            or(eq(user.role, 'admin'), eq(user.role, 'moderator')),
+          ];
+
+          // If user is tenant admin, only show users from their tenant
+          if (session.user.role === 'moderator' && session.user.tenantId) {
+            conditions.push(eq(user.tenantId, session.user.tenantId));
+          }
+
+          const assignableUsers = await db
+            .select({
+              id: user.id,
+              name: user.name,
+              email: user.email,
+              role: user.role,
+              tenantId: user.tenantId,
+            })
+            .from(user)
+            .where(and(...conditions))
+            .orderBy(user.name);
+
+          return {
+            success: true,
+            data: assignableUsers,
+          };
+        } catch (err) {
+          logger.error('Error fetching assignable users for leads', err);
+          set.status = 500;
+          return { success: false, error: 'Internal server error' };
+        }
+      },
+      {
+        detail: {
+          tags: ['leads'],
+          summary: 'Get users for lead assignment (Admin/Moderator only)',
+          description:
+            'Get list of admin/moderator users that can be assigned to leads',
         },
       }
     );

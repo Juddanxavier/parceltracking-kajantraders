@@ -29,7 +29,7 @@ export class InMemoryNotificationStore implements NotificationStore {
       try {
         await this.dbSaveCallback(notification);
       } catch (error) {
-        console.error('Failed to save notification to database:', error);
+        // Failed to save notification to database - error handled silently
       }
     }
 
@@ -43,7 +43,7 @@ export class InMemoryNotificationStore implements NotificationStore {
           })
         );
       } catch (error) {
-        console.error(`Failed to send notification to user ${userId}:`, error);
+        // Failed to send notification to user - remove connection
         this.unsubscribe(userId);
       }
     }
@@ -55,7 +55,7 @@ export class InMemoryNotificationStore implements NotificationStore {
       try {
         await this.dbSaveCallback(notification);
       } catch (error) {
-        console.error('Failed to save notification to database:', error);
+        // Failed to save notification to database - error handled silently
       }
     }
 
@@ -69,7 +69,7 @@ export class InMemoryNotificationStore implements NotificationStore {
           })
         );
       } catch (error) {
-        console.error(`Failed to send notification to user ${userId}:`, error);
+        // Failed to send notification to user - remove connection
         this.unsubscribe(userId);
       }
     }
@@ -84,7 +84,7 @@ export class InMemoryNotificationStore implements NotificationStore {
       try {
         await this.dbSaveCallback(notification);
       } catch (error) {
-        console.error('Failed to save notification to database:', error);
+        // Failed to save notification to database - error handled silently
       }
     }
 
@@ -100,10 +100,7 @@ export class InMemoryNotificationStore implements NotificationStore {
               })
             );
           } catch (error) {
-            console.error(
-              `Failed to send notification to user ${userId}:`,
-              error
-            );
+            // Failed to send notification to user - remove connection
             this.unsubscribe(userId);
           }
         }

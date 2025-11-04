@@ -2,20 +2,24 @@
 
 import { Elysia } from 'elysia';
 import { openapi } from '@elysiajs/openapi';
+import { cors } from '@elysiajs/cors';
+import { createServer } from 'http';
+import { eq, and, desc, count } from 'drizzle-orm';
+
+import { env } from './config/environment';
+import { logger } from './utils/logger';
 import { db, closeDatabase, healthCheck } from './db';
 import { betterAuthPlugins, OpenAPI } from './http/plugins/better-auth';
-import { cors } from '@elysiajs/cors';
 import { createLeadsRouter } from './leads/leadsRouter';
-import { cleanupService } from './services/cleanup';
-import { lead } from './db/schema/leads';
-import { eq, and, desc, count } from 'drizzle-orm';
+import { createShipmentsRouter } from './shipments/shipmentsRouter';
+import { cleanupService, LeadLifecycleService } from './services/cleanup';
+import { ShipmentLifecycleService } from './services/shipment-lifecycle';
 import { notificationsRouter } from './notifications/notificationsRouter';
 import { notification, type NewNotification } from './db/schema/notifications';
 import {
   NotificationSocketServer,
   DatabaseNotificationStore,
 } from '@workspace/socket-io/server';
-import { createServer } from 'http';
 
 // Create database notification store
 const databaseStore = new DatabaseNotificationStore({
@@ -34,7 +38,7 @@ const databaseStore = new DatabaseNotificationStore({
 
       await db.insert(notification).values(newNotification);
     } catch (error) {
-      console.error('Failed to save notification to database:', error);
+      logger.error('Failed to save notification to database', error);
       throw error;
     }
   },
@@ -55,7 +59,7 @@ const databaseStore = new DatabaseNotificationStore({
           )
         );
     } catch (error) {
-      console.error('Failed to mark notification as read:', error);
+      logger.error('Failed to mark notification as read', error);
       throw error;
     }
   },
@@ -73,7 +77,7 @@ const databaseStore = new DatabaseNotificationStore({
           and(eq(notification.userId, userId), eq(notification.isRead, false))
         );
     } catch (error) {
-      console.error('Failed to mark all notifications as read:', error);
+      logger.error('Failed to mark all notifications as read', error);
       throw error;
     }
   },
@@ -88,7 +92,7 @@ const databaseStore = new DatabaseNotificationStore({
         );
       return result.count;
     } catch (error) {
-      console.error('Failed to get unread count:', error);
+      logger.error('Failed to get unread count', error);
       return 0;
     }
   },
@@ -146,7 +150,7 @@ const databaseStore = new DatabaseNotificationStore({
         unreadCount,
       };
     } catch (error) {
-      console.error('Failed to get notifications:', error);
+      logger.error('Failed to get notifications', error);
       return { notifications: [], total: 0, unreadCount: 0 };
     }
   },
@@ -156,9 +160,12 @@ const databaseStore = new DatabaseNotificationStore({
 const httpServer = createServer();
 
 // Create Socket.IO notification server
+const allowedOrigins = env.ALLOWED_ORIGINS.split(',').map((origin) =>
+  origin.trim()
+);
 const notificationServer = new NotificationSocketServer(httpServer, {
   cors: {
-    origin: ['http://localhost:3000', 'http://localhost:3001'],
+    origin: allowedOrigins,
     credentials: true,
   },
   store: databaseStore,
@@ -178,14 +185,18 @@ const app = new Elysia()
         paths: (await OpenAPI.getPaths()) as any,
         servers: [
           {
-            url: 'http://localhost:8000',
-            description: 'Development server',
+            url: env.BETTER_AUTH_URL,
+            description: 'API server',
           },
         ],
         tags: [
           {
             name: 'leads',
             description: 'Lead management operations',
+          },
+          {
+            name: 'shipments',
+            description: 'Shipment tracking and management operations',
           },
           {
             name: 'Authentication',
@@ -197,7 +208,7 @@ const app = new Elysia()
   )
   .use(
     cors({
-      origin: ['http://localhost:3000', 'http://localhost:3001'],
+      origin: allowedOrigins,
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
       credentials: true,
       allowedHeaders: ['Content-Type', 'Authorization', 'Cookie'],
@@ -207,28 +218,7 @@ const app = new Elysia()
   .use(betterAuthPlugins)
   .use(notificationsRouter)
   .decorate('db', db)
-  .get('/', () => 'Hello Elysia 🦊')
-  .get('/test', () => ({ success: true, message: 'API is working!' }))
-  // Test endpoint for leads without auth (temporary debugging)
-  .get('/leads/test', async () => {
-    try {
-      const leadsCount = await db
-        .select()
-        .from(lead)
-        .where(eq(lead.isDeleted, false));
-      return {
-        success: true,
-        message: 'Leads test endpoint working',
-        count: leadsCount.length,
-        sampleLead: leadsCount[0] || null,
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      };
-    }
-  })
+  .get('/', () => ({ status: 'ok', message: 'Lead Management API' }))
   // .mount('/auth', betterAuthPlugins)
   .get('/health', async () => {
     const health = await healthCheck();
@@ -239,35 +229,48 @@ const app = new Elysia()
     return new Response(null, { status: 200 });
   })
   .use(createLeadsRouter(notificationServer))
+  .use(createShipmentsRouter(notificationServer))
   .listen({
-    port: 8000,
-    hostname: 'localhost',
+    port: env.PORT,
+    hostname: env.HOST,
   });
 
 export type App = typeof app;
 
 // Start Socket.IO server
-httpServer.listen(8001, () => {
-  console.log('🔌 Socket.IO server running on http://localhost:8001');
+httpServer.listen(env.SOCKET_PORT, () => {
+  logger.info(`Socket.IO server running on port ${env.SOCKET_PORT}`);
 });
 
-console.log(
-  `🦊 Elysia is running at ${app.server?.hostname}:${app.server?.port}`
-);
+logger.info(`API server running on ${env.HOST}:${env.PORT}`);
 
-// Start the cleanup service (runs every 24 hours)
-cleanupService.startScheduledCleanup(24);
+// Start the lifecycle services
+cleanupService.startScheduledCleanup(env.CLEANUP_INTERVAL_HOURS);
+
+// Also run shipment lifecycle processing every 24 hours
+setInterval(
+  async () => {
+    try {
+      await ShipmentLifecycleService.processLifecycle();
+      await LeadLifecycleService.processLifecycle();
+      logger.info('Scheduled lifecycle processing completed');
+    } catch (error) {
+      logger.error('Scheduled lifecycle processing failed', error);
+    }
+  },
+  24 * 60 * 60 * 1000
+); // 24 hours
 
 // Graceful shutdown
 process.on('SIGTERM', async () => {
-  console.log('Received SIGTERM, shutting down gracefully...');
+  logger.info('Received SIGTERM, shutting down gracefully...');
   cleanupService.stopScheduledCleanup();
   await closeDatabase();
   process.exit(0);
 });
 
 process.on('SIGINT', async () => {
-  console.log('Received SIGINT, shutting down gracefully...');
+  logger.info('Received SIGINT, shutting down gracefully...');
   cleanupService.stopScheduledCleanup();
   await closeDatabase();
   process.exit(0);

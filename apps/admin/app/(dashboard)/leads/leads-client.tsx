@@ -343,9 +343,8 @@ export function LeadsPageClient() {
           <Button
             onClick={async () => {
               try {
-                const response = await fetch('/api/test');
-                const data = await response.json();
-                console.log('API Test:', data);
+                const response = await api.get();
+                console.log('API Test:', response.data);
                 toast.success('API connection working!');
               } catch (error) {
                 console.error('API Test failed:', error);
@@ -359,10 +358,11 @@ export function LeadsPageClient() {
           <Button
             onClick={async () => {
               try {
-                const response = await fetch('/api/leads/test');
-                const data = await response.json();
-                console.log('Leads Test:', data);
-                toast.success(`Leads test: ${data.count} leads found`);
+                const response = await api.leads.test.get();
+                console.log('Leads Test:', response.data);
+                toast.success(
+                  `Leads test: ${response.data?.count || 0} leads found`
+                );
               } catch (error) {
                 console.error('Leads Test failed:', error);
                 toast.error('Leads test failed');
@@ -379,7 +379,7 @@ export function LeadsPageClient() {
       </div>
 
       {/* Stats Cards */}
-      <div className='*:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card dark:*:data-[slot=card]:bg-card grid grid-cols-1 gap-4 px-4 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:shadow-xs lg:px-6 @xl/main:grid-cols-2 @5xl/main:grid-cols-4'>
+      <div className='*:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card grid grid-cols-1 gap-4 px-4 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:shadow-xs lg:px-6 @xl/main:grid-cols-2 @5xl/main:grid-cols-4'>
         <Card className='@container/card'>
           <CardHeader>
             <CardDescription>Total Leads</CardDescription>
@@ -603,8 +603,8 @@ export function LeadsPageClient() {
                           Converted
                         </span>
                       </div>
-                      <div className='pl-6 bg-green-50 dark:bg-green-950/20 p-3 rounded-md border border-green-200 dark:border-green-800'>
-                        <p className='text-sm text-green-700 dark:text-green-300'>
+                      <div className='pl-6 bg-green-50 p-3 rounded-md border border-green-200'>
+                        <p className='text-sm text-green-700'>
                           {new Date(
                             selectedLead.convertedAt
                           ).toLocaleDateString('en-US', {
@@ -615,7 +615,7 @@ export function LeadsPageClient() {
                             minute: '2-digit',
                           })}
                         </p>
-                        <p className='text-xs text-green-600 dark:text-green-400 mt-1 italic'>
+                        <p className='text-xs text-green-600 mt-1 italic'>
                           Will be automatically archived after 30 days
                         </p>
                       </div>

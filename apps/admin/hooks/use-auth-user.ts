@@ -28,13 +28,12 @@ export const useAuthUser = () => {
             email: session.data.user.email,
             name: session.data.user.name || undefined,
             image: session.data.user.image || undefined,
-            tenantId: session.data.user.tenantId || undefined,
+            tenantId: (session.data.user as any).tenantId || undefined,
           });
         } else {
           setUser(null);
         }
       } catch (error) {
-        console.error('Failed to get user session:', error);
         setUser(null);
       } finally {
         setLoading(false);

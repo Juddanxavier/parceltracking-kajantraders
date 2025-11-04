@@ -16,6 +16,7 @@ import { useNotificationSocket } from '@workspace/socket-io';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
 import { useEffect } from 'react';
+import { api } from '@workspace/api-client';
 
 export interface SocketNotificationBellProps {
   socketUrl: string;
@@ -123,20 +124,18 @@ export const SocketNotificationBell = ({
 
     const loadNotifications = async () => {
       try {
-        const response = await fetch(
-          'http://localhost:8000/notifications?unreadOnly=true&limit=50',
-          {
-            credentials: 'include',
-          }
-        );
+        const response = await api.notifications.get({
+          query: { unreadOnly: true, limit: 50 },
+        });
 
-        if (response.ok) {
-          const data = await response.json();
-          if (data.success && data.data) {
-            // The Socket.IO hook will handle adding these to the state
-            // For now, we'll let the real-time system handle notifications
-            console.log('Loaded', data.data.length, 'existing notifications');
-          }
+        if (response.data && response.data.success) {
+          // The Socket.IO hook will handle adding these to the state
+          // For now, we'll let the real-time system handle notifications
+          console.log(
+            'Loaded',
+            response.data.data.length,
+            'existing notifications'
+          );
         }
       } catch (error) {
         console.error('Failed to load existing notifications:', error);

@@ -4,14 +4,14 @@
 
 import { MoreHorizontal } from 'lucide-react';
 
-import { Button } from '@workspace/ui/components/button';
+import { Button } from './button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@workspace/ui/components/dropdown-menu';
+} from './dropdown-menu';
 
 interface DataTableRowActionsProps<TData> {
   row: TData;

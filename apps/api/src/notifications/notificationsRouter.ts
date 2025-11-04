@@ -20,18 +20,10 @@ interface AuthSession {
 }
 
 // Helper function to validate session and return typed session
-const validateSession = async (headers: Headers) => {
+const validateSession = async (headers: Headers): Promise<AuthSession> => {
   const session = await auth.api.getSession({ headers });
   if (!session) {
-    // For debugging: create a mock session if no session exists
-    console.log('⚠️ No session found, creating mock session for debugging');
-    return {
-      user: {
-        id: 'U3vqPrQWcUgU06Pwzw8vLCZ8GoxY5ndx', // Use the existing test user ID
-        role: 'admin',
-        tenantId: undefined, // No tenant restriction for admin
-      },
-    } as AuthSession;
+    throw new Error('Authentication required');
   }
   return session as AuthSession;
 };

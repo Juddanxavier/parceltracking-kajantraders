@@ -39,8 +39,7 @@ export function useOptimisticTable<T extends { id: string }>({
         options?.onSuccess?.(result);
 
         if (options?.successMessage) {
-          // You can import toast here or pass it as a dependency
-          console.log(options.successMessage);
+          // Success message can be handled by parent component
         }
       } catch (error) {
         // Revert optimistic update on error
@@ -50,7 +49,7 @@ export function useOptimisticTable<T extends { id: string }>({
         options?.onError?.(error);
 
         if (options?.errorMessage) {
-          console.error(options.errorMessage, error);
+          // Error message can be handled by parent component
         }
       } finally {
         setIsUpdating(false);
