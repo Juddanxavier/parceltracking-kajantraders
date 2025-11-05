@@ -15,6 +15,7 @@
     "@elysiajs/cors": "workspace:*",
     "@elysiajs/eden": "workspace:*",
     "@elysiajs/openapi": "workspace:*",
+    "@workspace/communications": "workspace:*",
     "@workspace/notifications": "workspace:*",
     "@workspace/socket-io": "workspace:*",
     "better-auth": "^1.3.28",

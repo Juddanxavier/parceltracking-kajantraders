@@ -15,6 +15,7 @@ import { createShipmentsRouter } from './shipments/shipmentsRouter';
 import { cleanupService, LeadLifecycleService } from './services/cleanup';
 import { ShipmentLifecycleService } from './services/shipment-lifecycle';
 import { notificationsRouter } from './notifications/notificationsRouter';
+import { communicationsRouter } from './communications/communicationsRouter';
 import { notification, type NewNotification } from './db/schema/notifications';
 import {
   NotificationSocketServer,
@@ -217,6 +218,7 @@ const app = new Elysia()
   )
   .use(betterAuthPlugins)
   .use(notificationsRouter)
+  .use(communicationsRouter)
   .decorate('db', db)
   .get('/', () => ({ status: 'ok', message: 'Lead Management API' }))
   // .mount('/auth', betterAuthPlugins)

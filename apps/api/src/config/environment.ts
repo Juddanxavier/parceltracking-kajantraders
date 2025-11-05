@@ -38,6 +38,26 @@ const envSchema = z.object({
   SHIPPO_API_KEY: z.string().optional(),
   SHIPPO_API_ENDPOINT: z.string().default('https://api.goshippo.com/v1'),
   SHIPPO_WEBHOOK_URL: z.string().optional(),
+
+  // Communication Providers - Tenant 1
+  TENANT_1_ID: z.string().optional(),
+  TENANT_1_DOMAIN: z.string().optional(),
+  TENANT_1_EMAIL_PROVIDER: z.enum(['resend', 'zeptomail']).optional(),
+  TENANT_1_EMAIL_API_KEY: z.string().optional(),
+  TENANT_1_TWILIO_ACCOUNT_SID: z.string().optional(),
+  TENANT_1_TWILIO_AUTH_TOKEN: z.string().optional(),
+  TENANT_1_TWILIO_PHONE_NUMBER: z.string().optional(),
+  TENANT_1_TWILIO_WHATSAPP_NUMBER: z.string().optional(),
+
+  // Communication Providers - Tenant 2
+  TENANT_2_ID: z.string().optional(),
+  TENANT_2_DOMAIN: z.string().optional(),
+  TENANT_2_EMAIL_PROVIDER: z.enum(['resend', 'zeptomail']).optional(),
+  TENANT_2_EMAIL_API_KEY: z.string().optional(),
+  TENANT_2_TWILIO_ACCOUNT_SID: z.string().optional(),
+  TENANT_2_TWILIO_AUTH_TOKEN: z.string().optional(),
+  TENANT_2_TWILIO_PHONE_NUMBER: z.string().optional(),
+  TENANT_2_TWILIO_WHATSAPP_NUMBER: z.string().optional(),
 });
 
 function validateEnvironment() {
