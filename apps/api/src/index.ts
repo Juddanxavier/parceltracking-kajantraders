@@ -8,7 +8,7 @@ import { eq, and, desc, count } from 'drizzle-orm';
 
 import { env } from './config/environment';
 import { logger } from './utils/logger';
-import { db, closeDatabase, healthCheck } from './db';
+import { db, closeDatabase, healthCheck, getPoolStats } from './db';
 import { betterAuthPlugins, OpenAPI } from './http/plugins/better-auth';
 import { createLeadsRouter } from './leads/leadsRouter';
 import { createShipmentsRouter } from './shipments/shipmentsRouter';
@@ -16,15 +16,44 @@ import { cleanupService, LeadLifecycleService } from './services/cleanup';
 import { ShipmentLifecycleService } from './services/shipment-lifecycle';
 import { notificationsRouter } from './notifications/notificationsRouter';
 import { communicationsRouter } from './communications/communicationsRouter';
+import { errorsRouter } from './errors/errorsRouter';
 import { notification, type NewNotification } from './db/schema/notifications';
+import { TemplateService } from './templates/service';
+import { CommunicationsService } from './services/communications';
+import { ShipmentNotificationService } from './services/shipment-notifications';
 import {
   NotificationSocketServer,
   DatabaseNotificationStore,
 } from '@workspace/socket-io/server';
 
+// Import new error handling and middleware
+import { createErrorMiddleware } from './middleware/error-handler';
+import {
+  createCorrelationIdMiddleware,
+  createRequestLoggingMiddleware,
+} from './middleware/correlation-id';
+import { createRateLimit, securityHeaders } from './middleware/security';
+import { enhancedAuthMiddleware } from './middleware/auth';
+import { DatabaseService } from './services/database';
+import { ErrorLoggingService } from './services/error-logging';
+import { createNotificationService } from './services/notification';
+import { saveNotificationToDatabase } from './services/notification-db-callback';
+
+// Note: The API currently uses Socket.IO for notifications (@workspace/socket-io)
+// To use the notification plugin from @workspace/notifications instead, you can:
+//
+// import { notificationPlugin } from '@workspace/notifications';
+//
+// app.use(notificationPlugin({
+//   path: '/notifications',
+//   dbSaveCallback: saveNotificationToDatabase,
+// }));
+//
+// The saveNotificationToDatabase callback is available in ./services/notification-db-callback.ts
+
 // Create database notification store
 const databaseStore = new DatabaseNotificationStore({
-  async saveNotification(notificationData) {
+  async saveNotification(notificationData: any) {
     try {
       const newNotification: NewNotification = {
         id: notificationData.id,
@@ -44,7 +73,7 @@ const databaseStore = new DatabaseNotificationStore({
     }
   },
 
-  async markAsRead(userId, notificationId) {
+  async markAsRead(userId: string, notificationId: string) {
     try {
       await db
         .update(notification)
@@ -65,7 +94,7 @@ const databaseStore = new DatabaseNotificationStore({
     }
   },
 
-  async markAllAsRead(userId) {
+  async markAllAsRead(userId: string) {
     try {
       await db
         .update(notification)
@@ -83,7 +112,7 @@ const databaseStore = new DatabaseNotificationStore({
     }
   },
 
-  async getUnreadCount(userId) {
+  async getUnreadCount(userId: string) {
     try {
       const [result] = await db
         .select({ count: count() })
@@ -98,7 +127,10 @@ const databaseStore = new DatabaseNotificationStore({
     }
   },
 
-  async getNotifications(userId, options = {}) {
+  async getNotifications(
+    userId: string,
+    options: { page?: number; limit?: number; unreadOnly?: boolean } = {}
+  ) {
     try {
       const { page = 1, limit = 20, unreadOnly = false } = options;
       const offset = (page - 1) * limit;
@@ -173,6 +205,17 @@ const notificationServer = new NotificationSocketServer(httpServer, {
 });
 
 const app = new Elysia()
+  // Add correlation ID middleware first
+  .use(createCorrelationIdMiddleware())
+  // Add request logging middleware
+  .use(createRequestLoggingMiddleware())
+  // Add security middleware
+  .use(createRateLimit('api'))
+  .use(securityHeaders())
+  // Add error handling middleware
+  .use(createErrorMiddleware())
+  // Add enhanced authentication middleware
+  .use(enhancedAuthMiddleware)
   .use(
     openapi({
       documentation: {
@@ -212,19 +255,85 @@ const app = new Elysia()
       origin: allowedOrigins,
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
       credentials: true,
-      allowedHeaders: ['Content-Type', 'Authorization', 'Cookie'],
-      exposeHeaders: ['Set-Cookie'],
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'Cookie',
+        'x-correlation-id',
+      ],
+      exposeHeaders: ['Set-Cookie', 'x-correlation-id'],
     })
   )
   .use(betterAuthPlugins)
   .use(notificationsRouter)
   .use(communicationsRouter)
+  .use(errorsRouter)
   .decorate('db', db)
+  .decorate('dbService', DatabaseService)
   .get('/', () => ({ status: 'ok', message: 'Lead Management API' }))
-  // .mount('/auth', betterAuthPlugins)
-  .get('/health', async () => {
-    const health = await healthCheck();
-    return { status: 'ok', database: health };
+  // Enhanced health check endpoint
+  .get('/health', async ({ store }) => {
+    const correlationId = (store as any).correlationId;
+    const health = await DatabaseService.healthCheck({ correlationId });
+    const poolStats = getPoolStats();
+
+    return {
+      status: health.healthy ? 'ok' : 'degraded',
+      database: health,
+      pool: poolStats,
+      timestamp: new Date().toISOString(),
+      correlationId,
+      version: '1.0.0',
+      environment: env.NODE_ENV,
+    };
+  })
+  // Add detailed health check endpoint
+  .get('/health/detailed', async ({ store }) => {
+    const correlationId = (store as any).correlationId;
+    const [dbHealth, dbStats, poolStats] = await Promise.all([
+      DatabaseService.healthCheck({ correlationId }),
+      DatabaseService.getStats({ correlationId }).catch(() => null),
+      Promise.resolve(getPoolStats()),
+    ]);
+
+    return {
+      status: dbHealth.healthy ? 'ok' : 'degraded',
+      database: dbHealth,
+      statistics: dbStats,
+      pool: poolStats,
+      timestamp: new Date().toISOString(),
+      correlationId,
+      version: '1.0.0',
+      environment: env.NODE_ENV,
+    };
+  })
+  // Add database monitoring endpoint
+  .get('/health/database', async ({ store }) => {
+    const correlationId = (store as any).correlationId;
+
+    try {
+      const [connectionHealth, poolStats, dbStats] = await Promise.all([
+        healthCheck(),
+        Promise.resolve(getPoolStats()),
+        DatabaseService.getStats({ correlationId }).catch(() => null),
+      ]);
+
+      return {
+        status: connectionHealth.healthy ? 'healthy' : 'unhealthy',
+        connection: connectionHealth,
+        pool: poolStats,
+        statistics: dbStats,
+        timestamp: new Date().toISOString(),
+        correlationId,
+      };
+    } catch (error) {
+      return {
+        status: 'unhealthy',
+        error: error instanceof Error ? error.message : 'Unknown error',
+        timestamp: new Date().toISOString(),
+        correlationId,
+      };
+    }
   })
   // Handle preflight OPTIONS requests
   .options('*', () => {
@@ -238,6 +347,20 @@ const app = new Elysia()
   });
 
 export type App = typeof app;
+
+// Create and export NotificationService instance for use in other services
+export const notificationService =
+  createNotificationService(notificationServer);
+
+// Initialize template system
+const templateService = new TemplateService();
+
+// Pass template service to services that need it
+CommunicationsService.setTemplateService(templateService);
+ShipmentNotificationService.setTemplateService(templateService);
+
+// Initialize ShipmentNotificationService with NotificationService
+ShipmentNotificationService.setNotificationService(notificationService);
 
 // Start Socket.IO server
 httpServer.listen(env.SOCKET_PORT, () => {

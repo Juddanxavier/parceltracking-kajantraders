@@ -10,9 +10,27 @@ import {
 } from '@workspace/communications';
 import { env } from '../config/environment';
 import { logger } from '../utils/logger';
+import { TemplateService } from '../templates/service';
 
 export class CommunicationsService {
   private static instance: CommunicationManager;
+  private static templateService: TemplateService | null = null;
+
+  /**
+   * Initialize the template service (should be called during app startup)
+   */
+  static setTemplateService(service: TemplateService): void {
+    this.templateService = service;
+  }
+
+  static getTemplateService(): TemplateService {
+    if (!this.templateService) {
+      throw new Error(
+        'TemplateService not initialized. Call setTemplateService() during app startup.'
+      );
+    }
+    return this.templateService;
+  }
 
   static getInstance(): CommunicationManager {
     if (!this.instance) {
@@ -58,46 +76,62 @@ export class CommunicationsService {
     customerName: string;
     trackingNumber: string;
     status: string;
+    statusDescription?: string;
+    estimatedDelivery?: string;
     tenantId?: string;
     domain?: string;
   }): Promise<{ email: SendResult; sms?: SendResult }> {
     const manager = this.getInstance();
+    const templateService = this.getTemplateService();
     const {
       customerEmail,
       customerPhone,
       customerName,
       trackingNumber,
       status,
+      statusDescription,
+      estimatedDelivery,
       tenantId,
       domain,
     } = params;
+
+    const effectiveDomain = domain || 'yourcompany.com';
+    const trackingUrl = `https://${effectiveDomain}/track/${trackingNumber}`;
+
+    // Prepare template variables
+    const templateData = {
+      customerName,
+      trackingNumber,
+      status,
+      statusDescription,
+      trackingUrl,
+      domain: effectiveDomain,
+      estimatedDelivery,
+    };
+
+    // Render email templates using TemplateService
+    const emailHtml = templateService.render(
+      'shipment-status-update',
+      'email-html',
+      templateData,
+      tenantId
+    );
+
+    const emailText = templateService.render(
+      'shipment-status-update',
+      'email-text',
+      templateData,
+      tenantId
+    );
 
     // Send email notification
     const emailResult = await manager.sendEmail(
       {
         to: customerEmail,
-        from: `noreply@${domain || 'yourcompany.com'}`,
+        from: `noreply@${effectiveDomain}`,
         subject: `Shipment Update - ${trackingNumber}`,
-        html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #333;">Shipment Update</h2>
-          <p>Hello ${customerName},</p>
-          <p>Your shipment <strong>${trackingNumber}</strong> status has been updated to:</p>
-          <div style="background-color: #f0f8ff; padding: 15px; border-radius: 5px; margin: 20px 0;">
-            <h3 style="color: #0066cc; margin: 0;">${status}</h3>
-          </div>
-          <p>
-            <a href="https://${domain || 'yourcompany.com'}/track/${trackingNumber}" 
-               style="background-color: #0066cc; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">
-              Track Your Shipment
-            </a>
-          </p>
-          <p style="color: #666; font-size: 12px; margin-top: 30px;">
-            This is an automated message. Please do not reply to this email.
-          </p>
-        </div>
-      `,
-        text: `Hello ${customerName}, your shipment ${trackingNumber} status has been updated to: ${status}. Track your shipment at: https://${domain || 'yourcompany.com'}/track/${trackingNumber}`,
+        html: emailHtml,
+        text: emailText,
       },
       tenantId,
       domain
@@ -109,11 +143,19 @@ export class CommunicationsService {
 
     // Send SMS if phone number is provided
     if (customerPhone) {
+      // Render SMS template
+      const smsBody = templateService.render(
+        'shipment-status-update',
+        'sms',
+        templateData,
+        tenantId
+      );
+
       const smsResult = await manager.sendSMS(
         {
           to: customerPhone,
           from: '', // Will use tenant config
-          body: `Shipment ${trackingNumber} status: ${status}. Track: https://${domain || 'yourcompany.com'}/track/${trackingNumber}`,
+          body: smsBody,
         },
         tenantId,
         domain
@@ -224,42 +266,61 @@ export class CommunicationsService {
     customerName: string;
     trackingNumber: string;
     deliveryAddress: string;
+    deliveryTime?: string;
+    signedBy?: string;
     tenantId?: string;
     domain?: string;
   }): Promise<{ email: SendResult; sms?: SendResult; whatsapp?: SendResult }> {
     const manager = this.getInstance();
+    const templateService = this.getTemplateService();
     const {
       customerEmail,
       customerPhone,
       customerName,
       trackingNumber,
       deliveryAddress,
+      deliveryTime,
+      signedBy,
       tenantId,
       domain,
     } = params;
+
+    const effectiveDomain = domain || 'yourcompany.com';
+    const effectiveDeliveryTime = deliveryTime || new Date().toLocaleString();
+
+    // Prepare template variables
+    const templateData = {
+      customerName,
+      trackingNumber,
+      deliveryAddress,
+      deliveryTime: effectiveDeliveryTime,
+      domain: effectiveDomain,
+      signedBy,
+    };
+
+    // Render email templates using TemplateService
+    const emailHtml = templateService.render(
+      'delivery-confirmation',
+      'email-html',
+      templateData,
+      tenantId
+    );
+
+    const emailText = templateService.render(
+      'delivery-confirmation',
+      'email-text',
+      templateData,
+      tenantId
+    );
 
     // Send email
     const emailResult = await manager.sendEmail(
       {
         to: customerEmail,
-        from: `delivery@${domain || 'yourcompany.com'}`,
+        from: `delivery@${effectiveDomain}`,
         subject: `Package Delivered - ${trackingNumber}`,
-        html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #28a745;">📦 Package Delivered!</h2>
-          <p>Hello ${customerName},</p>
-          <p>Great news! Your package has been successfully delivered.</p>
-          
-          <div style="background-color: #d4edda; border: 1px solid #c3e6cb; padding: 15px; border-radius: 5px; margin: 20px 0;">
-            <p><strong>Tracking Number:</strong> ${trackingNumber}</p>
-            <p><strong>Delivered To:</strong> ${deliveryAddress}</p>
-            <p><strong>Delivery Time:</strong> ${new Date().toLocaleString()}</p>
-          </div>
-
-          <p>Thank you for using our service!</p>
-        </div>
-      `,
-        text: `Package delivered! Tracking: ${trackingNumber}, Address: ${deliveryAddress}, Time: ${new Date().toLocaleString()}`,
+        html: emailHtml,
+        text: emailText,
       },
       tenantId,
       domain
@@ -273,13 +334,19 @@ export class CommunicationsService {
 
     // Send SMS and WhatsApp if phone number is provided
     if (customerPhone) {
-      const message = `📦 Package delivered! Tracking: ${trackingNumber} at ${deliveryAddress}`;
+      // Render SMS template
+      const smsBody = templateService.render(
+        'delivery-confirmation',
+        'sms',
+        templateData,
+        tenantId
+      );
 
       const smsResult = await manager.sendSMS(
         {
           to: customerPhone,
           from: '',
-          body: message,
+          body: smsBody,
         },
         tenantId,
         domain
@@ -287,12 +354,20 @@ export class CommunicationsService {
 
       result.sms = smsResult;
 
+      // Render WhatsApp template
+      const whatsappBody = templateService.render(
+        'delivery-confirmation',
+        'whatsapp',
+        templateData,
+        tenantId
+      );
+
       // Also try WhatsApp
       const whatsappResult = await manager.sendWhatsApp(
         {
           to: customerPhone,
           from: '',
-          body: message,
+          body: whatsappBody,
         },
         tenantId,
         domain

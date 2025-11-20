@@ -21,7 +21,6 @@ import {
   IconMapPin,
   IconCalendar,
   IconUser,
-  IconRefresh,
   IconExternalLink,
   IconClock,
   IconCheck,
@@ -75,7 +74,7 @@ export function TrackingPageClient({ slug }: TrackingPageClientProps) {
   const router = useRouter();
   const [shipment, setShipment] = useState<Shipment | null>(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [retracking, setRetracking] = useState(false);
 
   const fetchShipment = async () => {
     try {
@@ -98,6 +97,7 @@ export function TrackingPageClient({ slug }: TrackingPageClientProps) {
       }
 
       const shipmentData = data.data as Shipment;
+      console.log(shipmentData);
       setShipment(shipmentData);
     } catch (error) {
       console.error('Error fetching shipment:', error);
@@ -108,36 +108,39 @@ export function TrackingPageClient({ slug }: TrackingPageClientProps) {
     }
   };
 
-  const handleRefreshTracking = async () => {
-    if (!shipment?.id) return;
-
-    try {
-      setRefreshing(true);
-      const response = await api.shipments({ id: shipment.id }).track.post();
-
-      if (response.data && response.data.success) {
-        toast.success('Tracking data updated');
-        fetchShipment(); // Refresh the shipment data
-      } else {
-        const errorMessage =
-          response.data?.error || 'Failed to update tracking';
-        toast.error('Update Failed', {
-          description: errorMessage,
-        });
-      }
-    } catch (error) {
-      console.error('Error updating tracking data:', error);
-      toast.error('Connection Error', {
-        description: 'Unable to connect to the server. Please try again.',
-      });
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   useEffect(() => {
     fetchShipment();
   }, [slug]);
+
+  const handleRetrack = async () => {
+    if (!shipment?.id) return;
+
+    try {
+      setRetracking(true);
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/shipments/${shipment.id}/retrack`,
+        {
+          method: 'POST',
+          credentials: 'include',
+        }
+      );
+
+      const data = await response.json();
+
+      if (!data.success) {
+        toast.error(data.error || 'Failed to refresh tracking data');
+        return;
+      }
+
+      toast.success('Tracking data refreshed successfully');
+      await fetchShipment(); // Reload the shipment data
+    } catch (error) {
+      console.error('Error retracking:', error);
+      toast.error('Failed to refresh tracking data');
+    } finally {
+      setRetracking(false);
+    }
+  };
 
   const getStatusBadgeColor = (status?: string) => {
     if (!status) return 'bg-gray-100 text-gray-800 border-gray-200';
@@ -186,8 +189,10 @@ export function TrackingPageClient({ slug }: TrackingPageClientProps) {
         return 'bg-blue-100 text-blue-800 border-blue-200';
       case 'dhl':
         return 'bg-red-100 text-red-800 border-red-200';
-      case 'shippo':
+      case 'china_post':
         return 'bg-green-100 text-green-800 border-green-200';
+      case 'other':
+        return 'bg-gray-100 text-gray-800 border-gray-200';
       default:
         return 'bg-gray-100 text-gray-800 border-gray-200';
     }
@@ -221,15 +226,10 @@ export function TrackingPageClient({ slug }: TrackingPageClientProps) {
   };
 
   const getTrackingUrl = (carrier?: string, trackingNumber?: string) => {
-    if (!carrier || !trackingNumber) return '#';
-    const urls: Record<string, string> = {
-      fedex: `https://www.fedex.com/fedextrack/?trknbr=${trackingNumber}`,
-      ups: `https://www.ups.com/track?tracknum=${trackingNumber}`,
-      usps: `https://tools.usps.com/go/TrackConfirmAction?tLabels=${trackingNumber}`,
-      dhl: `https://www.dhl.com/en/express/tracking.html?AWB=${trackingNumber}`,
-      shippo: `https://track.goshippo.com/${trackingNumber}`,
-    };
-    return urls[carrier] || '#';
+    if (!trackingNumber) return '#';
+    // Use Track123 as default since it's configured in .env
+    // Track123 works with all carriers
+    return `https://www.track123.com/track/${trackingNumber}`;
   };
 
   if (loading) {
@@ -286,12 +286,10 @@ export function TrackingPageClient({ slug }: TrackingPageClientProps) {
           <Button
             variant='outline'
             size='sm'
-            onClick={handleRefreshTracking}
-            disabled={refreshing}>
-            <IconRefresh
-              className={`mr-2 h-4 w-4 ${refreshing ? 'animate-spin' : ''}`}
-            />
-            {refreshing ? 'Updating...' : 'Refresh'}
+            onClick={handleRetrack}
+            disabled={retracking}>
+            <IconClock className='mr-2 h-4 w-4' />
+            {retracking ? 'Refreshing...' : 'Refresh Tracking'}
           </Button>
           <Button variant='outline' size='sm' asChild>
             <a
@@ -396,7 +394,7 @@ export function TrackingPageClient({ slug }: TrackingPageClientProps) {
             <CardContent>
               {shipment.trackingEvents && shipment.trackingEvents.length > 0 ? (
                 <div className='space-y-4'>
-                  {shipment.trackingEvents
+                  {[...shipment.trackingEvents]
                     .sort(
                       (a, b) =>
                         new Date(b.timestamp).getTime() -

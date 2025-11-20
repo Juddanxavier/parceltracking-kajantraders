@@ -13,10 +13,9 @@ import {
   Separator,
 } from '@workspace/ui';
 import { useNotificationSocket } from '@workspace/socket-io';
+import type { Notification } from '@workspace/api-client';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
-import { useEffect } from 'react';
-import { api } from '@workspace/api-client';
 
 export interface SocketNotificationBellProps {
   socketUrl: string;
@@ -28,10 +27,10 @@ const NotificationItem = ({
   notification,
   onRemove,
 }: {
-  notification: any;
+  notification: Notification;
   onRemove: (id: string) => void;
 }) => {
-  const getTypeColor = (type: string) => {
+  const getTypeColor = (type: Notification['type']) => {
     switch (type) {
       case 'success':
         return 'text-green-600';
@@ -77,8 +76,6 @@ export const SocketNotificationBell = ({
     isConnected,
     notifications,
     unreadCount,
-    markAsRead,
-    markAllAsRead,
     deleteNotification,
     clearAllNotifications,
   } = useNotificationSocket({
@@ -86,7 +83,7 @@ export const SocketNotificationBell = ({
     userId,
     tenantId,
     autoConnect: true,
-    onNotification: (notification) => {
+    onNotification: (notification: Notification) => {
       // Show toast notification
       switch (notification.type) {
         case 'success':
@@ -110,40 +107,13 @@ export const SocketNotificationBell = ({
           });
       }
     },
-    onError: (error) => {
-      console.error('Socket notification error:', error);
+    onError: (error: { message: string; code?: string }) => {
+      console.error('Notification error:', error);
       toast.error('Notification Error', {
         description: error.message,
       });
     },
   });
-
-  // Load existing notifications from API on mount
-  useEffect(() => {
-    if (!userId) return;
-
-    const loadNotifications = async () => {
-      try {
-        const response = await api.notifications.get({
-          query: { unreadOnly: true, limit: 50 },
-        });
-
-        if (response.data && response.data.success) {
-          // The Socket.IO hook will handle adding these to the state
-          // For now, we'll let the real-time system handle notifications
-          console.log(
-            'Loaded',
-            response.data.data.length,
-            'existing notifications'
-          );
-        }
-      } catch (error) {
-        console.error('Failed to load existing notifications:', error);
-      }
-    };
-
-    loadNotifications();
-  }, [userId]);
 
   const handleClearAll = async () => {
     await clearAllNotifications();

@@ -99,6 +99,41 @@
       "when": 1762114974150,
       "tag": "20251102202254_sticky_nuke",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1762457513712,
+      "tag": "20251106193153_peaceful_the_hood",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1762461184997,
+      "tag": "20251106203304_puzzling_hammerhead",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1762484501353,
+      "tag": "20251107030141_chief_virginia_dare",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1762806167865,
+      "tag": "20251110202247_large_shooting_star",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1762919847987,
+      "tag": "20251112035727_goofy_rockslide",
+      "breakpoints": true
     }
   ]
 }

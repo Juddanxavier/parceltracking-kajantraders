@@ -10,8 +10,10 @@ export interface User {
   email: string;
   name?: string;
   image?: string;
-  role: 'admin' | 'staff' | 'customer';
-  tenantCode: string;
+  role: 'admin' | 'moderator' | 'user';
+  tenantId?: string;
+  isActive: boolean;
+  emailVerified: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -7,22 +7,24 @@ import { sql } from 'drizzle-orm';
 import * as schema from './schema/index.js';
 import { z } from 'zod';
 
-// Environment validation
+// Environment validation with production-ready defaults
 const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   NODE_ENV: z
     .enum(['development', 'production', 'test'])
     .default('development'),
-  DB_POOL_MIN: z.coerce.number().min(0).default(2),
-  DB_POOL_MAX: z.coerce.number().min(1).default(20),
+  DB_POOL_MIN: z.coerce.number().min(0).default(5), // Increased for production
+  DB_POOL_MAX: z.coerce.number().min(1).default(50), // Increased for production
   DB_IDLE_TIMEOUT: z.coerce.number().min(1000).default(30000),
-  DB_CONNECTION_TIMEOUT: z.coerce.number().min(1000).default(60000),
-  DB_STATEMENT_TIMEOUT: z.coerce.number().min(1000).default(60000),
+  DB_CONNECTION_TIMEOUT: z.coerce.number().min(1000).default(10000), // Reduced for faster failures
+  DB_STATEMENT_TIMEOUT: z.coerce.number().min(1000).default(30000), // Reduced for better performance
+  DB_QUERY_TIMEOUT: z.coerce.number().min(1000).default(30000),
+  DB_ACQUIRE_TIMEOUT: z.coerce.number().min(1000).default(60000),
 });
 
 const env = envSchema.parse(process.env);
 
-// Connection pool configuration
+// Production-ready connection pool configuration
 const poolConfig: PoolConfig = {
   connectionString: env.DATABASE_URL,
   min: env.DB_POOL_MIN,
@@ -30,8 +32,13 @@ const poolConfig: PoolConfig = {
   idleTimeoutMillis: env.DB_IDLE_TIMEOUT,
   connectionTimeoutMillis: env.DB_CONNECTION_TIMEOUT,
   statement_timeout: env.DB_STATEMENT_TIMEOUT,
+  query_timeout: env.DB_QUERY_TIMEOUT,
   ssl: env.NODE_ENV === 'production' ? { rejectUnauthorized: true } : false,
   application_name: 'parcel-tracking-api',
+  // Additional production settings
+  allowExitOnIdle: false, // Keep pool alive
+  keepAlive: true, // Enable TCP keepalive
+  keepAliveInitialDelayMillis: 10000, // 10 seconds
 };
 
 let pool: Pool | null = null;
@@ -80,28 +87,74 @@ export function getDatabase(): NodePgDatabase<typeof schema> {
 
 export const db = getDatabase();
 
-// Health check function
+// Enhanced health check function with comprehensive metrics
 export async function healthCheck(): Promise<{
   healthy: boolean;
   latency?: number;
   error?: string;
+  poolStats?: any;
+  dbMetrics?: any;
 }> {
   try {
-    const start = Date.now();
-    await db.execute(sql`SELECT 1`);
-    const latency = Date.now() - start;
+    // Import here to avoid circular dependencies
+    const { DatabaseErrorHandler } = await import('../utils/database-retry');
 
-    return { healthy: true, latency };
+    const start = Date.now();
+
+    // Test basic connectivity
+    await DatabaseErrorHandler.executeWithRetry(
+      () => db.execute(sql`SELECT 1`),
+      { operation: 'health-check' }
+    );
+
+    const latency = Date.now() - start;
+    const poolStats = getPoolStats();
+
+    // Get additional database metrics
+    let dbMetrics = null;
+    try {
+      const metricsResult = await db.execute(sql`
+        SELECT 
+          (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()) as active_connections,
+          (SELECT setting::int FROM pg_settings WHERE name = 'max_connections') as max_connections,
+          pg_database_size(current_database()) as db_size_bytes,
+          (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'active') as active_queries
+      `);
+
+      if (metricsResult.rows && metricsResult.rows.length > 0) {
+        const metrics = metricsResult.rows[0] as any;
+        dbMetrics = {
+          activeConnections: parseInt(metrics.active_connections),
+          maxConnections: parseInt(metrics.max_connections),
+          dbSizeBytes: parseInt(metrics.db_size_bytes),
+          activeQueries: parseInt(metrics.active_queries),
+          connectionUtilization:
+            (parseInt(metrics.active_connections) /
+              parseInt(metrics.max_connections)) *
+            100,
+        };
+      }
+    } catch (metricsError) {
+      console.warn('[DB] Could not fetch database metrics:', metricsError);
+    }
+
+    return {
+      healthy: true,
+      latency,
+      poolStats,
+      dbMetrics,
+    };
   } catch (error) {
     console.error('[DB] Health check failed:', error);
     return {
       healthy: false,
       error: error instanceof Error ? error.message : 'Unknown error',
+      poolStats: getPoolStats(),
     };
   }
 }
 
-// Connection pool stats
+// Enhanced connection pool stats
 export function getPoolStats() {
   if (!pool) return null;
 
@@ -109,6 +162,13 @@ export function getPoolStats() {
     totalCount: pool.totalCount,
     idleCount: pool.idleCount,
     waitingCount: pool.waitingCount,
+    config: {
+      min: poolConfig.min,
+      max: poolConfig.max,
+      idleTimeoutMillis: poolConfig.idleTimeoutMillis,
+      connectionTimeoutMillis: poolConfig.connectionTimeoutMillis,
+    },
+    healthy: pool.totalCount >= 0 && pool.totalCount <= (poolConfig.max || 50),
   };
 }
 

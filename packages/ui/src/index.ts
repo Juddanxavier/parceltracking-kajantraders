@@ -24,6 +24,7 @@ export * from './components/input';
 export * from './components/label';
 export * from './components/select';
 export * from './components/tabs';
+export * from './components/dialog';
 
 // Data Table exports
 export * from './components/data-table';

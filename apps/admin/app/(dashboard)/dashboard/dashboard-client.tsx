@@ -84,9 +84,13 @@ const chartConfig = {
     label: 'DHL',
     color: 'var(--chart-4)',
   },
-  shippo: {
-    label: 'Shippo',
+  china_post: {
+    label: 'China Post',
     color: 'var(--chart-5)',
+  },
+  other: {
+    label: 'Other',
+    color: 'var(--muted-foreground)',
   },
 } satisfies ChartConfig;
 
@@ -277,9 +281,19 @@ export function DashboardClient() {
   }
 
   return (
-    <div className='space-y-6'>
+    <>
+      {/* Page Header */}
+      <div className='flex items-center justify-between px-4 lg:px-6'>
+        <div>
+          <h1 className='text-3xl font-bold tracking-tight'>Dashboard</h1>
+          <p className='text-muted-foreground'>
+            Overview of your shipments and leads
+          </p>
+        </div>
+      </div>
+
       {/* Overview Stats Cards */}
-      <div className='grid grid-cols-1 gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-4'>
+      <div className='*:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card grid grid-cols-1 gap-4 px-4 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:shadow-xs lg:px-6 @xl/main:grid-cols-2 @5xl/main:grid-cols-4'>
         <Card className='@container/card'>
           <CardHeader>
             <CardDescription>Total Shipments</CardDescription>
@@ -288,8 +302,7 @@ export function DashboardClient() {
             </CardTitle>
             <CardAction>
               <Badge variant='outline'>
-                <IconTrendingUp className='w-3 h-3' />+
-                {stats.overview.recentShipments} this week
+                <IconTrendingUp />+{stats.overview.recentShipments} this week
               </Badge>
             </CardAction>
           </CardHeader>
@@ -311,8 +324,7 @@ export function DashboardClient() {
             </CardTitle>
             <CardAction>
               <Badge variant='outline'>
-                <IconTrendingUp className='w-3 h-3' />+
-                {stats.overview.recentLeads} this week
+                <IconTrendingUp />+{stats.overview.recentLeads} this week
               </Badge>
             </CardAction>
           </CardHeader>
@@ -333,9 +345,9 @@ export function DashboardClient() {
             <CardAction>
               <Badge variant='outline'>
                 {stats.overview.deliveryRate > 90 ? (
-                  <IconTrendingUp className='w-3 h-3' />
+                  <IconTrendingUp />
                 ) : (
-                  <IconTrendingDown className='w-3 h-3' />
+                  <IconTrendingDown />
                 )}
                 {stats.overview.deliveryRate > 90
                   ? 'Excellent'
@@ -361,8 +373,8 @@ export function DashboardClient() {
             </CardTitle>
             <CardAction>
               <Badge variant='outline'>
-                <IconMapPin className='w-3 h-3' />
-                In Transit
+                <IconTrendingUp />
+                Active
               </Badge>
             </CardAction>
           </CardHeader>
@@ -376,184 +388,188 @@ export function DashboardClient() {
       </div>
 
       {/* Charts Row */}
-      <div className='grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-3'>
-        {/* Time Series Chart */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Activity Over Time</CardTitle>
-            <CardDescription>
-              Shipments and leads created in the last 30 days
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ChartContainer config={chartConfig}>
-              <AreaChart
-                accessibilityLayer
-                data={stats.timeSeriesData}
-                margin={{
-                  left: 12,
-                  right: 12,
-                }}>
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey='date'
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  tickFormatter={(value) => {
-                    // Format date to show month and day
-                    const parts = value.split(' ');
-                    return parts.length >= 2
-                      ? `${parts[0]} ${parts[1]}`
-                      : value;
-                  }}
-                />
-                <ChartTooltip
-                  cursor={false}
-                  content={
-                    <ChartTooltipContent
-                      labelFormatter={(value, payload) => {
-                        // Show full date in tooltip
-                        if (
-                          payload &&
-                          payload[0] &&
-                          payload[0].payload.fullDate
-                        ) {
-                          return payload[0].payload.fullDate;
-                        }
-                        return value;
-                      }}
-                    />
-                  }
-                />
-                <defs>
-                  <linearGradient
-                    id='fillShipments'
-                    x1='0'
-                    y1='0'
-                    x2='0'
-                    y2='1'>
-                    <stop
-                      offset='5%'
-                      stopColor='var(--color-shipments)'
-                      stopOpacity={0.8}
-                    />
-                    <stop
-                      offset='95%'
-                      stopColor='var(--color-shipments)'
-                      stopOpacity={0.1}
-                    />
-                  </linearGradient>
-                  <linearGradient id='fillLeads' x1='0' y1='0' x2='0' y2='1'>
-                    <stop
-                      offset='5%'
-                      stopColor='var(--color-leads)'
-                      stopOpacity={0.8}
-                    />
-                    <stop
-                      offset='95%'
-                      stopColor='var(--color-leads)'
-                      stopOpacity={0.1}
-                    />
-                  </linearGradient>
-                </defs>
-                <Area
-                  dataKey='leads'
-                  type='natural'
-                  fill='url(#fillLeads)'
-                  fillOpacity={0.4}
-                  stroke='var(--color-leads)'
-                  stackId='a'
-                />
-                <Area
-                  dataKey='shipments'
-                  type='natural'
-                  fill='url(#fillShipments)'
-                  fillOpacity={0.4}
-                  stroke='var(--color-shipments)'
-                  stackId='a'
-                />
-              </AreaChart>
-            </ChartContainer>
-          </CardContent>
-        </Card>
-
-        {/* Shipment Status Chart */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Shipment Status</CardTitle>
-            <CardDescription>Distribution of shipment statuses</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ChartContainer config={chartConfig}>
-              <BarChart
-                accessibilityLayer
-                data={stats.statusBreakdown}
-                margin={{
-                  top: 20,
-                }}>
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey='status'
-                  tickLine={false}
-                  tickMargin={10}
-                  axisLine={false}
-                  tickFormatter={(value) => value.replace('_', ' ')}
-                />
-                <ChartTooltip
-                  cursor={false}
-                  content={<ChartTooltipContent hideLabel />}
-                />
-                <Bar dataKey='count' fill='var(--color-pending)' radius={8} />
-              </BarChart>
-            </ChartContainer>
-          </CardContent>
-        </Card>
-        {/* Carrier Distribution - Compact */}
-        <Card>
-          <CardHeader className='pb-3'>
-            <CardTitle className='text-base'>Carriers</CardTitle>
-            <CardDescription className='text-sm'>
-              Distribution by carrier
-            </CardDescription>
-          </CardHeader>
-          <CardContent className='pb-4'>
-            <div className='space-y-3'>
-              {stats.carrierBreakdown.map((item) => (
-                <div
-                  key={item.carrier}
-                  className='flex items-center justify-between'>
-                  <div className='flex items-center space-x-2'>
-                    <div
-                      className='w-3 h-3 rounded-sm'
-                      style={{
-                        backgroundColor: `var(--color-${item.carrier})`,
-                      }}
-                    />
-                    <span className='text-sm font-medium capitalize'>
-                      {item.carrier}
-                    </span>
-                  </div>
-                  <div className='flex items-center space-x-2'>
-                    <div className='w-16 bg-muted rounded-full h-2'>
-                      <div
-                        className='h-2 rounded-full transition-all duration-300'
-                        style={{
-                          backgroundColor: `var(--color-${item.carrier})`,
-                          width: `${(item.count / Math.max(...stats.carrierBreakdown.map((c) => c.count))) * 100}%`,
+      <div className='px-4 lg:px-6'>
+        <div className='grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-3'>
+          {/* Time Series Chart */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Activity Over Time</CardTitle>
+              <CardDescription>
+                Shipments and leads created in the last 30 days
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ChartContainer config={chartConfig}>
+                <AreaChart
+                  accessibilityLayer
+                  data={stats.timeSeriesData}
+                  margin={{
+                    left: 12,
+                    right: 12,
+                  }}>
+                  <CartesianGrid vertical={false} />
+                  <XAxis
+                    dataKey='date'
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    tickFormatter={(value) => {
+                      // Format date to show month and day
+                      const parts = value.split(' ');
+                      return parts.length >= 2
+                        ? `${parts[0]} ${parts[1]}`
+                        : value;
+                    }}
+                  />
+                  <ChartTooltip
+                    cursor={false}
+                    content={
+                      <ChartTooltipContent
+                        labelFormatter={(value, payload) => {
+                          // Show full date in tooltip
+                          if (
+                            payload &&
+                            payload[0] &&
+                            payload[0].payload.fullDate
+                          ) {
+                            return payload[0].payload.fullDate;
+                          }
+                          return value;
                         }}
                       />
+                    }
+                  />
+                  <defs>
+                    <linearGradient
+                      id='fillShipments'
+                      x1='0'
+                      y1='0'
+                      x2='0'
+                      y2='1'>
+                      <stop
+                        offset='5%'
+                        stopColor='var(--color-shipments)'
+                        stopOpacity={0.8}
+                      />
+                      <stop
+                        offset='95%'
+                        stopColor='var(--color-shipments)'
+                        stopOpacity={0.1}
+                      />
+                    </linearGradient>
+                    <linearGradient id='fillLeads' x1='0' y1='0' x2='0' y2='1'>
+                      <stop
+                        offset='5%'
+                        stopColor='var(--color-leads)'
+                        stopOpacity={0.8}
+                      />
+                      <stop
+                        offset='95%'
+                        stopColor='var(--color-leads)'
+                        stopOpacity={0.1}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <Area
+                    dataKey='leads'
+                    type='natural'
+                    fill='url(#fillLeads)'
+                    fillOpacity={0.4}
+                    stroke='var(--color-leads)'
+                    stackId='a'
+                  />
+                  <Area
+                    dataKey='shipments'
+                    type='natural'
+                    fill='url(#fillShipments)'
+                    fillOpacity={0.4}
+                    stroke='var(--color-shipments)'
+                    stackId='a'
+                  />
+                </AreaChart>
+              </ChartContainer>
+            </CardContent>
+          </Card>
+
+          {/* Shipment Status Chart */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Shipment Status</CardTitle>
+              <CardDescription>
+                Distribution of shipment statuses
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ChartContainer config={chartConfig}>
+                <BarChart
+                  accessibilityLayer
+                  data={stats.statusBreakdown}
+                  margin={{
+                    top: 20,
+                  }}>
+                  <CartesianGrid vertical={false} />
+                  <XAxis
+                    dataKey='status'
+                    tickLine={false}
+                    tickMargin={10}
+                    axisLine={false}
+                    tickFormatter={(value) => value.replace('_', ' ')}
+                  />
+                  <ChartTooltip
+                    cursor={false}
+                    content={<ChartTooltipContent hideLabel />}
+                  />
+                  <Bar dataKey='count' fill='var(--color-pending)' radius={8} />
+                </BarChart>
+              </ChartContainer>
+            </CardContent>
+          </Card>
+          {/* Carrier Distribution - Compact */}
+          <Card>
+            <CardHeader className='pb-3'>
+              <CardTitle className='text-base'>Carriers</CardTitle>
+              <CardDescription className='text-sm'>
+                Distribution by carrier
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='pb-4'>
+              <div className='space-y-3'>
+                {stats.carrierBreakdown.map((item) => (
+                  <div
+                    key={item.carrier}
+                    className='flex items-center justify-between'>
+                    <div className='flex items-center space-x-2'>
+                      <div
+                        className='w-3 h-3 rounded-sm'
+                        style={{
+                          backgroundColor: `var(--color-${item.carrier})`,
+                        }}
+                      />
+                      <span className='text-sm font-medium capitalize'>
+                        {item.carrier}
+                      </span>
                     </div>
-                    <span className='text-sm font-mono text-muted-foreground min-w-[2ch]'>
-                      {item.count}
-                    </span>
+                    <div className='flex items-center space-x-2'>
+                      <div className='w-16 bg-muted rounded-full h-2'>
+                        <div
+                          className='h-2 rounded-full transition-all duration-300'
+                          style={{
+                            backgroundColor: `var(--color-${item.carrier})`,
+                            width: `${(item.count / Math.max(...stats.carrierBreakdown.map((c) => c.count))) * 100}%`,
+                          }}
+                        />
+                      </div>
+                      <span className='text-sm font-mono text-muted-foreground min-w-[2ch]'>
+                        {item.count}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

@@ -66,9 +66,22 @@ export function UserMenu() {
             <p className='text-xs leading-none text-muted-foreground'>
               {user.email}
             </p>
+            <p className='text-xs leading-none text-muted-foreground'>
+              Role: {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
+            </p>
             {user.tenantId && (
               <p className='text-xs leading-none text-muted-foreground'>
                 Tenant: {user.tenantId}
+              </p>
+            )}
+            {!user.emailVerified && (
+              <p className='text-xs leading-none text-orange-600'>
+                Email not verified
+              </p>
+            )}
+            {!user.isActive && (
+              <p className='text-xs leading-none text-red-600'>
+                Account inactive
               </p>
             )}
           </div>

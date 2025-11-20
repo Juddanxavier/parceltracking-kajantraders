@@ -1,0 +1,1 @@
+ALTER TABLE "shipments" ADD CONSTRAINT "shipments_tracking_number_unique" UNIQUE("tracking_number");

@@ -23,9 +23,9 @@ import {
   IconDots,
   IconEye,
   IconMapPin,
-  IconRefresh,
   IconTrash,
   IconRoute,
+  IconRefresh,
 } from '@tabler/icons-react';
 
 interface Address {
@@ -56,7 +56,7 @@ interface ShipmentsTableProps {
   loading?: boolean;
   onShipmentClick?: (shipment: Shipment) => void;
   onViewTracking?: (shipmentId: string) => void;
-  onRefreshTracking?: (shipmentId: string) => void;
+  onRetrack?: (shipmentId: string) => void;
   onDelete?: (shipmentId: string) => void;
 }
 
@@ -91,8 +91,18 @@ const getCarrierColor = (carrier?: string) => {
       return 'bg-blue-100 text-blue-800';
     case 'dhl':
       return 'bg-red-100 text-red-800';
-    case 'shippo':
+    case 'china_post':
       return 'bg-green-100 text-green-800';
+    case 'sf_express':
+      return 'bg-indigo-100 text-indigo-800';
+    case 'yunexpress':
+      return 'bg-pink-100 text-pink-800';
+    case '4px':
+      return 'bg-cyan-100 text-cyan-800';
+    case 'yanwen':
+      return 'bg-teal-100 text-teal-800';
+    case 'other':
+      return 'bg-gray-100 text-gray-800';
     default:
       return 'bg-gray-100 text-gray-800';
   }
@@ -103,7 +113,7 @@ export function ShipmentsTable({
   loading = false,
   onShipmentClick,
   onViewTracking,
-  onRefreshTracking,
+  onRetrack,
   onDelete,
 }: ShipmentsTableProps) {
   const columns: ColumnDef<Shipment>[] = [
@@ -241,8 +251,7 @@ export function ShipmentsTable({
                 <IconRoute className='mr-2 h-4 w-4' />
                 View Tracking
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => onRefreshTracking?.(shipment.id)}>
+              <DropdownMenuItem onClick={() => onRetrack?.(shipment.id)}>
                 <IconRefresh className='mr-2 h-4 w-4' />
                 Refresh Tracking
               </DropdownMenuItem>

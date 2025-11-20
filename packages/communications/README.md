@@ -1,188 +1,166 @@
-# @workspace/communications
+# 📧 Communications Package
 
-A comprehensive communication package that supports email, SMS, and WhatsApp messaging with multi-tenant provider routing.
+> Multi-provider communication system for parcel tracking with tenant-based routing
 
-## Features
+## 🚀 Features
 
-- **Multi-Provider Support**: Resend, ZeptoMail for email; Twilio for SMS and WhatsApp
-- **Tenant-Based Routing**: Different providers for different tenants/domains
-- **Type Safety**: Full TypeScript support with Zod validation
-- **Flexible Configuration**: Environment-based or programmatic configuration
-- **Provider Caching**: Efficient provider instance management
+- **📨 Email Providers**: Resend, ZeptoMail
+- **📱 SMS & WhatsApp**: Twilio integration
+- **🏢 Multi-Tenant**: Different providers per domain/tenant
+- **🔒 Type Safe**: Full TypeScript with Zod validation
+- **⚡ Performance**: Provider caching and error handling
+- **🔧 Flexible**: Environment or programmatic configuration
 
-## Installation
-
-```bash
-pnpm add @workspace/communications
-```
-
-## Optional Dependencies
-
-Install the providers you need:
+## 📦 Installation
 
 ```bash
-# For Resend email
-pnpm add resend
+bun add @workspace/communications
 
-# For Twilio SMS/WhatsApp
-pnpm add twilio
-
-# For ZeptoMail or HTTP requests
-pnpm add axios
+# Install providers you need
+bun add resend twilio axios
 ```
 
-## Quick Start
+## ⚡ Quick Start
 
 ```typescript
 import { CommunicationManager, createConfigFromEnv } from '@workspace/communications';
 
-// Create configuration from environment variables
-const configs = createConfigFromEnv(process.env);
+// Auto-configure from environment
+const manager = new CommunicationManager(createConfigFromEnv(process.env));
 
-// Initialize the manager
-const comms = new CommunicationManager(configs);
-
-// Send email
-await comms.sendEmail({
-  to: 'user@example.com',
-  from: 'noreply@yourdomain.com',
-  subject: 'Welcome!',
-  html: '<h1>Welcome to our service!</h1>',
-}, 'tenant-1');
-
-// Send SMS
-await comms.sendSMS({
-  to: '+1234567890',
-  from: '+0987654321',
-  body: 'Your verification code is 123456',
-}, 'tenant-1');
-
-// Send WhatsApp
-await comms.sendWhatsApp({
-  to: '+1234567890',
-  from: '+0987654321',
-  body: 'Hello from WhatsApp!',
-}, 'tenant-1');
+// Send notifications
+await manager.sendEmail({
+  to: 'customer@example.com',
+  from: 'noreply@yourcompany.com',
+  subject: 'Package Delivered!',
+  html: '<h1>Your package has arrived! 📦</h1>',
+}, 'main-tenant');
 ```
 
-## Configuration
+## 🔧 Configuration
 
-### Environment Variables
+Add to your `.env`:
 
 ```env
-# Tenant 1
-TENANT_1_ID=tenant-1
-TENANT_1_DOMAIN=domain1.com
+# Main Domain
+TENANT_1_ID=main-tenant
+TENANT_1_DOMAIN=yourcompany.com
 TENANT_1_EMAIL_PROVIDER=resend
-TENANT_1_EMAIL_API_KEY=re_xxx
-TENANT_1_TWILIO_ACCOUNT_SID=ACxxx
-TENANT_1_TWILIO_AUTH_TOKEN=xxx
+TENANT_1_EMAIL_API_KEY=re_your_key_here
+TENANT_1_TWILIO_ACCOUNT_SID=ACyour_sid
+TENANT_1_TWILIO_AUTH_TOKEN=your_token
 TENANT_1_TWILIO_PHONE_NUMBER=+1234567890
-TENANT_1_TWILIO_WHATSAPP_NUMBER=+1234567890
 
-# Tenant 2
-TENANT_2_ID=tenant-2
-TENANT_2_DOMAIN=domain2.com
+# Partner Domain
+TENANT_2_ID=partner-tenant
+TENANT_2_DOMAIN=partner.com
 TENANT_2_EMAIL_PROVIDER=zeptomail
-TENANT_2_EMAIL_API_KEY=zm_xxx
-TENANT_2_TWILIO_ACCOUNT_SID=ACyyy
-TENANT_2_TWILIO_AUTH_TOKEN=yyy
+TENANT_2_EMAIL_API_KEY=zm_partner_key
+TENANT_2_TWILIO_ACCOUNT_SID=ACpartner_sid
+TENANT_2_TWILIO_AUTH_TOKEN=partner_token
 TENANT_2_TWILIO_PHONE_NUMBER=+0987654321
-TENANT_2_TWILIO_WHATSAPP_NUMBER=+0987654321
 ```
 
-### Programmatic Configuration
+## 📋 Usage Examples
+
+### Shipment Notifications
 
 ```typescript
-import { CommunicationManager } from '@workspace/communications';
+import { CommunicationsService } from '../services/communications';
 
-const manager = new CommunicationManager([
-  {
-    tenantId: 'tenant-1',
-    domain: 'domain1.com',
-    email: {
-      type: 'resend',
-      apiKey: 'your-resend-key',
-      domain: 'domain1.com',
-    },
-    sms: {
-      type: 'twilio',
-      accountSid: 'your-twilio-sid',
-      authToken: 'your-twilio-token',
-      fromNumber: '+1234567890',
-    },
-    whatsapp: {
-      type: 'twilio',
-      accountSid: 'your-twilio-sid',
-      authToken: 'your-twilio-token',
-      fromNumber: '+1234567890',
-    },
-  },
-]);
+// Automatic multi-channel notification
+const result = await CommunicationsService.sendShipmentNotification({
+  customerEmail: 'john@example.com',
+  customerPhone: '+1234567890',
+  customerName: 'John Doe',
+  trackingNumber: 'TRK123456789',
+  status: 'Out for Delivery',
+  tenantId: 'main-tenant',
+});
+
+console.log('Email sent:', result.email.success);
+console.log('SMS sent:', result.sms?.success);
 ```
 
-## Usage Examples
-
-### Sending by Domain
+### Welcome Messages
 
 ```typescript
-// Send email using domain routing
-await comms.sendEmail({
-  to: 'user@example.com',
-  from: 'noreply@domain1.com',
-  subject: 'Hello',
-  text: 'Hello world!',
-}, undefined, 'domain1.com');
+await CommunicationsService.sendWelcomeEmail({
+  customerEmail: 'newuser@example.com',
+  customerName: 'New User',
+  domain: 'yourcompany.com',
+});
 ```
 
-### With Attachments
+### Delivery Alerts
 
 ```typescript
-await comms.sendEmail({
-  to: 'user@example.com',
-  from: 'noreply@domain1.com',
-  subject: 'Invoice',
-  html: '<p>Please find your invoice attached.</p>',
-  attachments: [{
-    filename: 'invoice.pdf',
-    content: base64Content,
-    contentType: 'application/pdf',
-  }],
-}, 'tenant-1');
+await CommunicationsService.sendDeliveryAlert({
+  customerEmail: 'customer@example.com',
+  customerPhone: '+1234567890',
+  customerName: 'Customer Name',
+  trackingNumber: 'TRK123456789',
+  deliveryAddress: '123 Main St, City, State',
+  tenantId: 'main-tenant',
+});
 ```
 
-### WhatsApp with Media
+## 🌐 API Endpoints
+
+Ready-to-use REST endpoints:
+
+```bash
+# Send shipment notification
+POST /communications/send-shipment-notification
+{
+  "customerEmail": "customer@example.com",
+  "customerName": "John Doe",
+  "trackingNumber": "TRK123456789",
+  "status": "Delivered"
+}
+
+# Health check
+GET /communications/health
+```
+
+## 🏗️ Architecture
+
+### Provider Factory
+Automatically creates the right provider based on configuration:
 
 ```typescript
-await comms.sendWhatsApp({
-  to: '+1234567890',
-  from: '+0987654321',
-  body: 'Check out this image!',
-  mediaUrl: 'https://example.com/image.jpg',
-}, 'tenant-1');
+// Email providers
+const emailProvider = ProviderFactory.createEmailProvider({
+  type: 'resend',
+  apiKey: 'your-key',
+});
+
+// SMS/WhatsApp providers
+const smsProvider = ProviderFactory.createSMSProvider({
+  type: 'twilio',
+  accountSid: 'your-sid',
+  authToken: 'your-token',
+  fromNumber: '+1234567890',
+});
 ```
 
-## API Reference
+### Tenant Routing
+Messages are automatically routed to the correct provider:
 
-### CommunicationManager
+```typescript
+// Route by tenant ID
+await manager.sendEmail(message, 'tenant-1');
 
-- `sendEmail(message, tenantId?, domain?)`: Send email message
-- `sendSMS(message, tenantId?, domain?)`: Send SMS message
-- `sendWhatsApp(message, tenantId?, domain?)`: Send WhatsApp message
-- `getTenantDomains()`: Get all configured domains
-- `getTenantIds()`: Get all configured tenant IDs
-- `hasTenant(tenantId)`: Check if tenant exists
-- `hasDomain(domain)`: Check if domain exists
+// Route by domain
+await manager.sendEmail(message, undefined, 'yourcompany.com');
 
-### Message Types
+// Auto-route (first available)
+await manager.sendEmail(message);
+```
 
-All message types are validated with Zod schemas:
+## 📊 Response Handling
 
-- `EmailMessage`: to, from, subject, html?, text?, attachments?
-- `SMSMessage`: to, from, body
-- `WhatsAppMessage`: to, from, body, mediaUrl?
-
-### Response Type
+All methods return consistent results:
 
 ```typescript
 interface SendResult {
@@ -190,27 +168,82 @@ interface SendResult {
   messageId?: string;
   error?: string;
 }
-```
 
-## Supported Providers
-
-### Email
-- **Resend**: Modern email API
-- **ZeptoMail**: Zoho's email service
-
-### SMS & WhatsApp
-- **Twilio**: Industry-standard communication platform
-
-## Error Handling
-
-All methods return a `SendResult` object with success status and error details:
-
-```typescript
-const result = await comms.sendEmail(message, 'tenant-1');
-
-if (!result.success) {
-  console.error('Failed to send email:', result.error);
+const result = await manager.sendEmail(message);
+if (result.success) {
+  console.log(`✅ Email sent: ${result.messageId}`);
 } else {
-  console.log('Email sent with ID:', result.messageId);
+  console.error(`❌ Failed: ${result.error}`);
 }
 ```
+
+## 🔌 Supported Providers
+
+| Provider | Type | Features |
+|----------|------|----------|
+| **Resend** | Email | HTML/Text, Attachments, Analytics |
+| **ZeptoMail** | Email | High Deliverability, Templates |
+| **Twilio** | SMS/WhatsApp | Global Reach, Media Messages |
+
+## 🛠️ Advanced Usage
+
+### Custom Provider Configuration
+
+```typescript
+const manager = new CommunicationManager([
+  {
+    tenantId: 'custom-tenant',
+    domain: 'custom.com',
+    email: { type: 'resend', apiKey: 'key', domain: 'custom.com' },
+    sms: { type: 'twilio', accountSid: 'sid', authToken: 'token', fromNumber: '+1234567890' },
+    whatsapp: { type: 'twilio', accountSid: 'sid', authToken: 'token', fromNumber: '+1234567890' },
+  },
+]);
+```
+
+### Error Handling & Retries
+
+```typescript
+async function sendWithRetry(message: EmailMessage, maxRetries = 3) {
+  for (let i = 0; i < maxRetries; i++) {
+    const result = await manager.sendEmail(message);
+    if (result.success) return result;
+    
+    console.log(`Attempt ${i + 1} failed: ${result.error}`);
+    await new Promise(resolve => setTimeout(resolve, 1000 * Math.pow(2, i)));
+  }
+  throw new Error('Max retries exceeded');
+}
+```
+
+## 🧪 Testing
+
+```typescript
+// Mock for testing
+const testManager = new CommunicationManager([
+  {
+    tenantId: 'test',
+    domain: 'test.com',
+    email: { type: 'resend', apiKey: 'test-key' },
+    sms: { type: 'twilio', accountSid: 'test', authToken: 'test', fromNumber: '+1234567890' },
+    whatsapp: { type: 'twilio', accountSid: 'test', authToken: 'test', fromNumber: '+1234567890' },
+  },
+]);
+```
+
+## 📚 More Resources
+
+- [Usage Examples](./USAGE_EXAMPLES.md) - Detailed integration examples
+- [API Integration](./examples/api-integration.ts) - Complete API setup
+- [Provider Docs](./src/providers/) - Provider-specific documentation
+
+## 🤝 Contributing
+
+1. Add new providers in `src/providers/`
+2. Update the factory in `src/factory.ts`
+3. Add tests and documentation
+4. Submit a PR
+
+---
+
+**Built for modern parcel tracking systems** 📦✨

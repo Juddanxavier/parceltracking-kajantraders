@@ -15,29 +15,21 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   CLEANUP_INTERVAL_HOURS: z.coerce.number().default(24),
 
-  // Tracking Provider APIs
-  FEDEX_API_KEY: z.string().optional(),
-  FEDEX_API_SECRET: z.string().optional(),
-  FEDEX_API_ENDPOINT: z.string().default('https://apis.fedex.com'),
-  FEDEX_WEBHOOK_URL: z.string().optional(),
+  // Database connection pool settings
+  DB_POOL_MIN: z.coerce.number().min(0).default(5),
+  DB_POOL_MAX: z.coerce.number().min(1).default(50),
+  DB_IDLE_TIMEOUT: z.coerce.number().min(1000).default(30000),
+  DB_CONNECTION_TIMEOUT: z.coerce.number().min(1000).default(10000),
+  DB_STATEMENT_TIMEOUT: z.coerce.number().min(1000).default(30000),
+  DB_QUERY_TIMEOUT: z.coerce.number().min(1000).default(30000),
+  DB_ACQUIRE_TIMEOUT: z.coerce.number().min(1000).default(60000),
 
-  UPS_API_KEY: z.string().optional(),
-  UPS_API_SECRET: z.string().optional(),
-  UPS_API_ENDPOINT: z.string().default('https://onlinetools.ups.com/api'),
-  UPS_WEBHOOK_URL: z.string().optional(),
-
-  DHL_API_KEY: z.string().optional(),
-  DHL_API_ENDPOINT: z.string().default('https://api-eu.dhl.com'),
-  DHL_WEBHOOK_URL: z.string().optional(),
-
-  USPS_API_KEY: z.string().optional(),
-  USPS_API_ENDPOINT: z.string().default('https://secure.shippingapis.com'),
-  USPS_WEBHOOK_URL: z.string().optional(),
-
-  // Shippo (Multi-carrier API)
+  // Tracking provider
+  TRACKING_PROVIDER: z.enum(['track123', 'shippo']).default('track123'),
+  TRACK123_API_KEY: z.string().optional(),
+  TRACK123_API_ENDPOINT: z.string().default('https://api.track123.com'),
   SHIPPO_API_KEY: z.string().optional(),
-  SHIPPO_API_ENDPOINT: z.string().default('https://api.goshippo.com/v1'),
-  SHIPPO_WEBHOOK_URL: z.string().optional(),
+  SHIPPO_API_ENDPOINT: z.string().default('https://api.goshippo.com'),
 
   // Communication Providers - Tenant 1
   TENANT_1_ID: z.string().optional(),

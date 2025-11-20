@@ -8,10 +8,8 @@ import { Badge } from './badge';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import { ScrollArea } from './scroll-area';
 import { Separator } from './separator';
-import {
-  useNotifications,
-  type Notification,
-} from '../hooks/use-notifications';
+import { useNotifications } from '../hooks/use-notifications';
+import type { Notification } from '@workspace/api-client';
 import { formatDistanceToNow } from 'date-fns';
 
 export interface NotificationBellProps {
@@ -71,17 +69,16 @@ export const NotificationBell = ({
 }: NotificationBellProps) => {
   const {
     notifications,
+    unreadCount,
     isConnected,
     isLoading,
-    clearNotifications,
-    removeNotification,
+    clearAllNotifications,
+    deleteNotification,
   } = useNotifications({
     wsUrl,
     userId,
     tenantId,
   });
-
-  const unreadCount = notifications.length;
 
   return (
     <Popover>
@@ -106,7 +103,10 @@ export const NotificationBell = ({
                 className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`}
               />
               {unreadCount > 0 && (
-                <Button variant='ghost' size='sm' onClick={clearNotifications}>
+                <Button
+                  variant='ghost'
+                  size='sm'
+                  onClick={clearAllNotifications}>
                   Clear all
                 </Button>
               )}
@@ -128,7 +128,7 @@ export const NotificationBell = ({
                 <div key={notification.id}>
                   <NotificationItem
                     notification={notification}
-                    onRemove={removeNotification}
+                    onRemove={deleteNotification}
                   />
                   {index < notifications.length - 1 && <Separator />}
                 </div>

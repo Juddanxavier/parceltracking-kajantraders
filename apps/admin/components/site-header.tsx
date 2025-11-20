@@ -9,6 +9,7 @@ import { SidebarTrigger } from '@workspace/ui/components/sidebar';
 import { SocketNotificationBell } from './socket-notification-bell';
 import { useAuthUser } from '@/hooks/use-auth-user';
 import { UserMenu } from './user-menu';
+import { ThemeToggle } from './theme-toggle';
 
 export function SiteHeader() {
   const { user } = useAuthUser();
@@ -39,6 +40,7 @@ export function SiteHeader() {
             </a>
           </Button>
 
+          <ThemeToggle />
           <UserMenu />
         </div>
       </div>

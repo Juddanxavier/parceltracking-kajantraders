@@ -14,7 +14,6 @@ export const notificationPlugin = (options: NotificationPluginOptions = {}) => {
   const {
     path = '/notifications',
     store = new InMemoryNotificationStore(options.dbSaveCallback),
-    dbSaveCallback,
   } = options;
 
   return new Elysia({ name: 'notifications' })

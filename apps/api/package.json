@@ -3,13 +3,20 @@
   "version": "1.0.50",
   "scripts": {
     "dev": "bun --watch src/index.ts",
-    "start": "bun src/index.ts",
+    "start": "NODE_ENV=production bun src/index.ts",
     "build": "bun build src/index.ts --outdir dist --target node",
+    "build:prod": "NODE_ENV=production bun build src/index.ts --outdir dist --target node --minify",
+    "start:prod": "NODE_ENV=production bun dist/index.js",
+    "validate:env": "bun scripts/validate-environment.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
+    "db:health": "bun scripts/test-database-health.ts",
+    "db:monitor": "bun scripts/database-monitor.ts monitor",
+    "db:check": "bun scripts/database-monitor.ts check",
     "cleanup:leads": "bun scripts/cleanup-failed-leads.ts",
-    "migrate:slugs": "bun scripts/add-slug-to-shipments.ts"
+    "migrate:slugs": "bun scripts/add-slug-to-shipments.ts",
+    "prestart": "bun run validate:env && bun run db:health"
   },
   "dependencies": {
     "@elysiajs/cors": "workspace:*",
@@ -21,6 +28,9 @@
     "better-auth": "^1.3.28",
     "drizzle-orm": "^0.44.6",
     "elysia": "workspace:*",
+    "elysia-rate-limit": "^4.4.2",
+    "isomorphic-dompurify": "^2.31.0",
+    "nanoid": "^5.1.6",
     "pg": "^8.16.3",
     "zod": "^3.22.4"
   },

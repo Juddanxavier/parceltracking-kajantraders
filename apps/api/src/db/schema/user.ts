@@ -96,10 +96,13 @@ export const insertUserSchema = z.object({
   email: z.string().email(),
   emailVerified: z.boolean().default(false),
   image: z.string().optional(),
-  role: z.enum(['user', 'admin', 'moderator']).default('user'),
-  tenantId: z.string(),
+  role: z.enum(['user', 'moderator', 'admin']).default('user'),
+  tenantId: z.string().optional(),
   isActive: z.boolean().default(true),
 });
+
+export const userRoleSchema = z.enum(['user', 'moderator', 'admin']);
+export type UserRole = z.infer<typeof userRoleSchema>;
 
 export const selectUserSchema = z.object({
   id: z.string(),

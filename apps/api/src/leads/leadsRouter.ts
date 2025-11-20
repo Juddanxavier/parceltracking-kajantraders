@@ -118,79 +118,19 @@ const validateSession = async (headers: Headers): Promise<AuthSession> => {
   return session as AuthSession;
 };
 
-// Enhanced validation schemas with better error messages
-const leadStatusSchema = t.Union([
-  t.Literal('new'),
-  t.Literal('contacted'),
-  t.Literal('converted'),
-  t.Literal('failed'),
-]);
-
-const createLeadSchema = t.Object({
-  destination: t.String({
-    minLength: 1,
-    maxLength: 500,
-    error: 'Destination must be between 1 and 500 characters',
-  }),
-  origin: t.String({
-    minLength: 1,
-    maxLength: 500,
-    error: 'Origin must be between 1 and 500 characters',
-  }),
-  weight: t.Optional(
-    t.String({
-      maxLength: 50,
-      error: 'Weight must be less than 50 characters',
-    })
-  ),
-  notes: t.Optional(
-    t.String({
-      maxLength: 1000,
-      error: 'Notes must be less than 1000 characters',
-    })
-  ),
-  assignedTo: t.Optional(
-    t.String({
-      error: 'Invalid user ID format',
-    })
-  ),
-});
-
-const updateLeadSchema = t.Object({
-  destination: t.Optional(t.String({ minLength: 1, maxLength: 500 })),
-  origin: t.Optional(t.String({ minLength: 1, maxLength: 500 })),
-  weight: t.Optional(t.String({ maxLength: 50 })),
-  notes: t.Optional(t.String({ maxLength: 1000 })),
-  assignedTo: t.Optional(t.String()),
-});
-
-const statusChangeSchema = t.Object({
-  status: leadStatusSchema,
-});
-
-const querySchema = t.Object({
-  page: t.Optional(t.Numeric({ minimum: 1, default: 1 })),
-  limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, default: 20 })),
-  status: t.Optional(leadStatusSchema),
-  search: t.Optional(t.String({ minLength: 1 })),
-  sortBy: t.Optional(
-    t.Union(
-      [
-        t.Literal('createdAt'),
-        t.Literal('updatedAt'),
-        t.Literal('destination'),
-        t.Literal('origin'),
-        t.Literal('weight'),
-        t.Literal('status'),
-      ],
-      { default: 'createdAt' }
-    )
-  ),
-  sortOrder: t.Optional(
-    t.Union([t.Literal('asc'), t.Literal('desc')], { default: 'desc' })
-  ),
-  archived: t.Optional(t.Boolean({ default: false })),
-});
+// Import validation schemas
+import {
+  createLeadSchema,
+  updateLeadSchema,
+  leadStatusChangeSchema,
+  leadQuerySchema,
+  leadArchiveSchema,
+  leadBulkOperationSchema,
+  InputSanitizer,
+  sanitizeRequestBody,
+  sanitizeQueryParams,
+  z,
+} from '../validation';
 
 export const createLeadsRouter = (notificationServer?: any) =>
   new Elysia({ prefix: '/leads' })
@@ -200,18 +140,23 @@ export const createLeadsRouter = (notificationServer?: any) =>
     .get(
       '/',
       async ({ query, request: { headers }, set }) => {
+        // Validate and sanitize query parameters
+        const validatedQuery = leadQuerySchema.parse({
+          page: query.page ? parseInt(String(query.page)) : 1,
+          limit: query.limit ? parseInt(String(query.limit)) : 20,
+          status: query.status,
+          search: query.search
+            ? InputSanitizer.sanitizeSearchQuery(String(query.search))
+            : undefined,
+          sortBy: query.sortBy || 'createdAt',
+          sortOrder: query.sortOrder || 'desc',
+          archived: String(query.archived) === 'true',
+        });
         try {
           const session = await validateSession(headers);
 
-          const {
-            page = 1,
-            limit = 20,
-            status,
-            search,
-            sortBy = 'createdAt',
-            sortOrder = 'desc',
-            archived = false,
-          } = query;
+          const { page, limit, status, search, sortBy, sortOrder, archived } =
+            validatedQuery;
 
           const offset = (page - 1) * limit;
 
@@ -311,7 +256,33 @@ export const createLeadsRouter = (notificationServer?: any) =>
         }
       },
       {
-        query: querySchema,
+        query: t.Object({
+          page: t.Optional(t.Numeric({ minimum: 1, default: 1 })),
+          limit: t.Optional(
+            t.Numeric({ minimum: 1, maximum: 100, default: 20 })
+          ),
+          status: t.Optional(
+            t.Union([
+              t.Literal('new'),
+              t.Literal('contacted'),
+              t.Literal('converted'),
+              t.Literal('failed'),
+            ])
+          ),
+          search: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+          sortBy: t.Optional(
+            t.Union([
+              t.Literal('createdAt'),
+              t.Literal('updatedAt'),
+              t.Literal('destination'),
+              t.Literal('origin'),
+              t.Literal('weight'),
+              t.Literal('status'),
+            ])
+          ),
+          sortOrder: t.Optional(t.Union([t.Literal('asc'), t.Literal('desc')])),
+          archived: t.Optional(t.Boolean()),
+        }),
         detail: {
           tags: ['leads'],
           summary: 'Get all leads with filtering and pagination',
@@ -392,11 +363,14 @@ export const createLeadsRouter = (notificationServer?: any) =>
     .post(
       '/',
       async ({ body, request: { headers }, set }) => {
+        // Validate and sanitize input
+        const sanitizedBody = sanitizeRequestBody(body as any);
+        const validatedBody = createLeadSchema.parse(sanitizedBody);
         try {
           const session = await validateSession(headers);
 
           // Validate assignedTo user exists and assignment permissions
-          if (body.assignedTo) {
+          if (validatedBody.assignedTo) {
             // Check if user can assign leads
             if (!canAssignLeads(session)) {
               set.status = 403;
@@ -414,7 +388,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
                 tenantId: user.tenantId,
               })
               .from(user)
-              .where(eq(user.id, body.assignedTo))
+              .where(eq(user.id, validatedBody.assignedTo))
               .limit(1);
 
             if (assignedUserData.length === 0) {
@@ -457,11 +431,11 @@ export const createLeadsRouter = (notificationServer?: any) =>
 
           const newLead: NewLead = {
             userId: session.user.id,
-            destination: body.destination,
-            origin: body.origin,
-            weight: body.weight || null,
-            notes: body.notes || null,
-            assignedTo: body.assignedTo || null,
+            destination: validatedBody.destination,
+            origin: validatedBody.origin,
+            weight: validatedBody.weight || null,
+            notes: validatedBody.notes || null,
+            assignedTo: validatedBody.assignedTo || null,
             tenantId: session.user.tenantId || null,
             status: 'new',
             isConverted: false,
@@ -485,7 +459,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             set.status = 401;
             return { success: false, error: 'Unauthorized', status: 401 };
           }
-          logger.error('Error creating lead', err);
+          logger.error('Error creating lead', { error: err });
           set.status = 500;
           return {
             success: false,
@@ -509,6 +483,10 @@ export const createLeadsRouter = (notificationServer?: any) =>
     .put(
       '/:id',
       async ({ params: { id }, body, request: { headers }, set }) => {
+        // Validate and sanitize input
+        const sanitizedBody = sanitizeRequestBody(body as any);
+        const validatedBody = updateLeadSchema.parse(sanitizedBody);
+
         try {
           const session = await validateSession(headers);
 
@@ -535,7 +513,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
           }
 
           // Validate assignedTo user exists and assignment permissions
-          if (body.assignedTo) {
+          if (validatedBody.assignedTo) {
             // Check if user can assign leads
             if (!canAssignLeads(session)) {
               set.status = 403;
@@ -553,7 +531,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
                 tenantId: user.tenantId,
               })
               .from(user)
-              .where(eq(user.id, body.assignedTo))
+              .where(eq(user.id, validatedBody.assignedTo))
               .limit(1);
 
             if (assignedUserData.length === 0) {
@@ -595,7 +573,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
           }
 
           const updateData = {
-            ...body,
+            ...validatedBody,
             updatedAt: new Date(),
           };
 
@@ -640,6 +618,10 @@ export const createLeadsRouter = (notificationServer?: any) =>
     .patch(
       '/:id/status',
       async ({ params: { id }, body, request: { headers }, set }) => {
+        // Validate and sanitize input
+        const sanitizedBody = sanitizeRequestBody(body as any);
+        const validatedBody = leadStatusChangeSchema.parse(sanitizedBody);
+
         try {
           const session = await validateSession(headers);
 
@@ -672,7 +654,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
             return { success: false, error: 'Lead not found', status: 404 };
           }
 
-          const { status } = body;
+          const { status } = validatedBody;
           const currentLead = existingLead[0];
 
           // Prevent unnecessary updates
@@ -774,7 +756,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
       },
       {
         params: t.Object({ id: t.String() }),
-        body: statusChangeSchema,
+        body: leadStatusChangeSchema,
         detail: {
           tags: ['leads'],
           summary: 'Change lead status',
@@ -788,9 +770,13 @@ export const createLeadsRouter = (notificationServer?: any) =>
     .patch(
       '/:id/archive',
       async ({ params: { id }, body, request: { headers }, set }) => {
+        // Validate and sanitize input
+        const sanitizedBody = sanitizeRequestBody(body as any);
+        const validatedBody = leadArchiveSchema.parse(sanitizedBody);
+
         try {
           const session = await validateSession(headers);
-          const { archived } = body;
+          const { archived } = validatedBody;
 
           // Check if user can archive leads
           if (!canUpdateLeads(session)) {
@@ -856,7 +842,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
       },
       {
         params: t.Object({ id: t.String() }),
-        body: t.Object({ archived: t.Boolean() }),
+        body: leadArchiveSchema,
         detail: {
           tags: ['leads'],
           summary: 'Archive or unarchive lead',
@@ -1221,9 +1207,13 @@ export const createLeadsRouter = (notificationServer?: any) =>
     .post(
       '/bulk',
       async ({ body, request: { headers }, set }) => {
+        // Validate and sanitize input
+        const sanitizedBody = sanitizeRequestBody(body as any);
+        const validatedBody = leadBulkOperationSchema.parse(sanitizedBody);
+
         try {
           const session = await validateSession(headers);
-          const { action, leadIds } = body;
+          const { action, leadIds } = validatedBody;
 
           if (!leadIds || leadIds.length === 0) {
             set.status = 400;
@@ -1303,14 +1293,7 @@ export const createLeadsRouter = (notificationServer?: any) =>
         }
       },
       {
-        body: t.Object({
-          action: t.Union([
-            t.Literal('archive'),
-            t.Literal('unarchive'),
-            t.Literal('delete'),
-          ]),
-          leadIds: t.Array(t.String(), { minItems: 1, maxItems: 100 }),
-        }),
+        body: leadBulkOperationSchema,
         detail: {
           tags: ['leads'],
           summary: 'Bulk operations on leads',

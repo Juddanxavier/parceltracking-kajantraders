@@ -29,7 +29,8 @@ export class InMemoryNotificationStore implements NotificationStore {
       try {
         await this.dbSaveCallback(notification);
       } catch (error) {
-        // Failed to save notification to database - error handled silently
+        // Log error but continue with WebSocket delivery
+        console.error('Failed to save notification to database:', error);
       }
     }
 
@@ -44,6 +45,7 @@ export class InMemoryNotificationStore implements NotificationStore {
         );
       } catch (error) {
         // Failed to send notification to user - remove connection
+        console.error(`Failed to send notification to user ${userId}:`, error);
         this.unsubscribe(userId);
       }
     }
@@ -55,7 +57,8 @@ export class InMemoryNotificationStore implements NotificationStore {
       try {
         await this.dbSaveCallback(notification);
       } catch (error) {
-        // Failed to save notification to database - error handled silently
+        // Log error but continue with WebSocket delivery
+        console.error('Failed to save notification to database:', error);
       }
     }
 
@@ -70,6 +73,7 @@ export class InMemoryNotificationStore implements NotificationStore {
         );
       } catch (error) {
         // Failed to send notification to user - remove connection
+        console.error(`Failed to send notification to user ${userId}:`, error);
         this.unsubscribe(userId);
       }
     }
@@ -84,7 +88,8 @@ export class InMemoryNotificationStore implements NotificationStore {
       try {
         await this.dbSaveCallback(notification);
       } catch (error) {
-        // Failed to save notification to database - error handled silently
+        // Log error but continue with WebSocket delivery
+        console.error('Failed to save notification to database:', error);
       }
     }
 
@@ -101,6 +106,10 @@ export class InMemoryNotificationStore implements NotificationStore {
             );
           } catch (error) {
             // Failed to send notification to user - remove connection
+            console.error(
+              `Failed to send notification to user ${userId}:`,
+              error
+            );
             this.unsubscribe(userId);
           }
         }

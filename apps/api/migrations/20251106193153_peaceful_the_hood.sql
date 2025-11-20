@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS "error_log" (
+	"id" text PRIMARY KEY DEFAULT 'gen_random_uuid()' NOT NULL,
+	"correlation_id" text NOT NULL,
+	"error_code" text NOT NULL,
+	"error_message" text NOT NULL,
+	"error_details" jsonb,
+	"stack_trace" text,
+	"user_id" text,
+	"tenant_id" text,
+	"endpoint" text,
+	"method" text,
+	"request_body" jsonb,
+	"user_agent" text,
+	"ip_address" text,
+	"status_code" integer,
+	"resolved" boolean DEFAULT false,
+	"resolved_at" timestamp,
+	"resolved_by" text,
+	"created_at" timestamp DEFAULT now() NOT NULL,
+	"updated_at" timestamp DEFAULT now() NOT NULL
+);

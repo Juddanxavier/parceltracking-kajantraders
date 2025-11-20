@@ -19,8 +19,20 @@ import { betterAuthPlugins } from '../http/plugins/better-auth';
 import { auth } from '../auth';
 import { logger } from '../utils/logger';
 import { generateSimpleSlug } from '../utils/slug';
-import { ProvidersService } from '../services/providers';
+import { env } from '../config/environment';
 import { ShipmentLifecycleService } from '../services/shipment-lifecycle';
+import { createRateLimit } from '../middleware/security';
+
+// Import validation schemas
+import {
+  createShipmentSchema as createShipmentZodSchema,
+  updateShipmentSchema as updateShipmentZodSchema,
+  shipmentQuerySchema,
+  InputSanitizer,
+  sanitizeRequestBody,
+  sanitizeQueryParams,
+  z,
+} from '../validation';
 
 interface AuthenticatedUser {
   id: string;
@@ -160,9 +172,23 @@ export const createShipmentsRouter = (notificationServer?: any) =>
     .get(
       '/',
       async ({ query, request: { headers }, set }) => {
+        // Validate and sanitize query parameters
+        const sanitizedQuery = sanitizeQueryParams(query as any);
+        const validatedQuery = shipmentQuerySchema.parse({
+          page: query.page ? parseInt(String(query.page)) : 1,
+          limit: query.limit ? parseInt(String(query.limit)) : 20,
+          status: query.status,
+          carrier: query.carrier,
+          search: query.search
+            ? InputSanitizer.sanitizeSearchQuery(String(query.search))
+            : undefined,
+          sortBy: query.sortBy || 'createdAt',
+          sortOrder: query.sortOrder || 'desc',
+        });
+
         try {
           const session = await validateSession(headers);
-          const { page = 1, limit = 20, status, carrier, search } = query;
+          const { page, limit, status, carrier, search } = validatedQuery;
           const offset = (page - 1) * limit;
 
           const conditions = buildShipmentConditions(session);
@@ -233,7 +259,41 @@ export const createShipmentsRouter = (notificationServer?: any) =>
         }
       },
       {
-        query: querySchema,
+        query: t.Object({
+          page: t.Optional(t.Numeric({ minimum: 1, default: 1 })),
+          limit: t.Optional(
+            t.Numeric({ minimum: 1, maximum: 100, default: 20 })
+          ),
+          status: t.Optional(
+            t.Union([
+              t.Literal('pending'),
+              t.Literal('in_transit'),
+              t.Literal('delivered'),
+              t.Literal('exception'),
+              t.Literal('cancelled'),
+            ])
+          ),
+          carrier: t.Optional(
+            t.Union([
+              t.Literal('fedex'),
+              t.Literal('ups'),
+              t.Literal('dhl'),
+              t.Literal('usps'),
+              t.Literal('shippo'),
+            ])
+          ),
+          search: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+          sortBy: t.Optional(
+            t.Union([
+              t.Literal('createdAt'),
+              t.Literal('updatedAt'),
+              t.Literal('trackingNumber'),
+              t.Literal('status'),
+              t.Literal('carrier'),
+            ])
+          ),
+          sortOrder: t.Optional(t.Union([t.Literal('asc'), t.Literal('desc')])),
+        }),
         detail: {
           tags: ['shipments'],
           summary: 'Get all shipments with filtering and pagination',
@@ -308,6 +368,10 @@ export const createShipmentsRouter = (notificationServer?: any) =>
     .post(
       '/',
       async ({ body, request: { headers }, set }) => {
+        // Validate and sanitize input
+        const sanitizedBody = sanitizeRequestBody(body as any);
+        const validatedBody = createShipmentZodSchema.parse(sanitizedBody);
+
         try {
           const session = await validateSession(headers);
 
@@ -320,22 +384,21 @@ export const createShipmentsRouter = (notificationServer?: any) =>
             };
           }
 
-          // Validate provider is active
-          const validation = ProvidersService.validateProvider(body.carrier);
-          if (!validation.isValid) {
+          // Validate Track123 is configured
+          if (!env.TRACK123_API_KEY) {
             set.status = 400;
             return {
               success: false,
-              error: validation.message,
+              error: 'Track123 API key not configured',
             };
           }
 
           // Validate assignedTo user exists if provided
-          if (body.assignedTo) {
+          if (validatedBody.assignedTo) {
             const assignedUser = await db
               .select({ id: user.id, tenantId: user.tenantId })
               .from(user)
-              .where(eq(user.id, body.assignedTo))
+              .where(eq(user.id, validatedBody.assignedTo))
               .limit(1);
 
             if (assignedUser.length === 0) {
@@ -359,51 +422,61 @@ export const createShipmentsRouter = (notificationServer?: any) =>
             }
           }
 
-          // For Shippo, we need a real tracking number from a carrier
-          if (body.carrier === 'shippo' && body.trackingNumber.length < 10) {
+          // Validate tracking number format (basic check)
+          if (validatedBody.trackingNumber.length < 8) {
             logger.warn(
-              `Tracking number too short for Shippo: ${body.trackingNumber}`
+              `Tracking number too short: ${validatedBody.trackingNumber}`
             );
           }
 
           const whitelabelCode = generateWhitelabelCode();
           const slug = generateSimpleSlug(whitelabelCode);
 
-          // Fetch tracking data from carrier API - REQUIRED for shipment creation
+          // Fetch tracking data using Track123
           const { TrackingService } = await import('../services/tracking');
+
           logger.info(
-            `Validating tracking number with ${body.carrier} - ${body.trackingNumber}`
+            `Validating tracking number ${validatedBody.trackingNumber} using Track123`
           );
 
           const trackingData = await TrackingService.trackShipment(
-            body.carrier,
-            body.trackingNumber
+            validatedBody.trackingNumber
           );
 
-          // Require valid tracking data from carrier API
-          if (!trackingData) {
+          // Check if tracking service is available
+          if (!trackingData.success) {
             set.status = 400;
             return {
               success: false,
-              error: `Invalid tracking number: Unable to fetch tracking data from ${body.carrier}. Please verify the tracking number is correct and exists in the carrier's system.`,
+              error:
+                trackingData.error ||
+                'Unable to connect to tracking service. Please try again.',
             };
           }
 
+          // Allow creation even if no data yet - Track123 needs time to fetch from carrier
           logger.info(
-            `✅ Tracking data validated: status=${trackingData.status}, events=${trackingData.events?.length || 0}, hasAddresses=${!!(trackingData.originAddress && trackingData.destinationAddress)}`
+            `Tracking number accepted: carrier=${trackingData.carrier || 'pending'}, status=${trackingData.status}, events=${trackingData.events?.length || 0}`
           );
 
-          // Only create shipment if we have valid tracking data
+          // Create shipment with tracking data
           const newShipment: NewShipment = {
             userId: session.user.id,
             tenantId: session.user.tenantId || null,
-            trackingNumber: body.trackingNumber,
+            trackingNumber: validatedBody.trackingNumber,
             whitelabelCode,
             slug,
-            carrier: body.carrier,
-            assignedTo: body.assignedTo || null,
-            originAddress: trackingData.originAddress || null,
-            destinationAddress: trackingData.destinationAddress || null,
+            carrier: trackingData.carrier || validatedBody.carrier || null, // Use detected carrier
+            trackingProvider: 'track123', // Using Track123
+            assignedTo: validatedBody.assignedTo || null,
+            customerName: validatedBody.customerName || null,
+            customerEmail: validatedBody.customerEmail || null,
+            customerPhone: validatedBody.customerPhone || null,
+            customerWhatsApp: validatedBody.customerWhatsApp || null,
+            notificationPreferences:
+              validatedBody.notificationPreferences || null,
+            originAddress: null,
+            destinationAddress: null,
             status: (trackingData.status as any) || 'pending',
             currentLocation: trackingData.currentLocation || null,
             estimatedDelivery: trackingData.estimatedDelivery || null,
@@ -414,10 +487,98 @@ export const createShipmentsRouter = (notificationServer?: any) =>
             isActive: true,
           };
 
-          const [createdShipment] = await db
-            .insert(shipment)
-            .values(newShipment)
-            .returning();
+          let createdShipment;
+          try {
+            [createdShipment] = await db
+              .insert(shipment)
+              .values(newShipment)
+              .returning();
+          } catch (dbError: any) {
+            // Drizzle ORM wraps database errors, so check both the error and its cause
+            const actualError = dbError.cause || dbError;
+
+            // Handle duplicate tracking number error
+            if (actualError.code === '23505') {
+              if (
+                actualError.constraint === 'shipments_tracking_number_unique'
+              ) {
+                logger.warn('Duplicate tracking number attempt', {
+                  trackingNumber: validatedBody.trackingNumber,
+                  detail: actualError.detail,
+                });
+                set.status = 409;
+                return {
+                  success: false,
+                  error: `Tracking number ${validatedBody.trackingNumber} already exists in the system`,
+                };
+              }
+              // Handle other unique constraint violations
+              logger.error('Unique constraint violation', {
+                constraint: actualError.constraint,
+                detail: actualError.detail,
+              });
+              set.status = 409;
+              return {
+                success: false,
+                error: 'A shipment with this information already exists',
+              };
+            }
+
+            // Handle foreign key violations
+            if (actualError.code === '23503') {
+              logger.error('Foreign key violation', {
+                constraint: actualError.constraint,
+                detail: actualError.detail,
+              });
+              set.status = 400;
+              return {
+                success: false,
+                error:
+                  'Invalid reference: The specified user or tenant does not exist',
+              };
+            }
+
+            // Log unexpected database errors
+            logger.error('Database error creating shipment', {
+              code: actualError.code,
+              message: actualError.message,
+              constraint: actualError.constraint,
+            });
+
+            set.status = 500;
+            return {
+              success: false,
+              error: 'Failed to create shipment due to a database error',
+            };
+          }
+
+          // Send in-app notification for shipment creation
+          try {
+            const { ShipmentNotificationService } = await import(
+              '../services/shipment-notifications'
+            );
+
+            const customer = validatedBody.customerName
+              ? {
+                  name: validatedBody.customerName,
+                  email: validatedBody.customerEmail || '',
+                }
+              : undefined;
+
+            await ShipmentNotificationService.notifyShipmentCreated(
+              createdShipment,
+              customer
+            );
+          } catch (notificationError) {
+            logger.error('Failed to send shipment creation notification', {
+              trackingNumber: createdShipment.trackingNumber,
+              error:
+                notificationError instanceof Error
+                  ? notificationError.message
+                  : 'Unknown error',
+            });
+            // Don't fail the request if notification fails
+          }
 
           set.status = 201;
           return {
@@ -433,7 +594,7 @@ export const createShipmentsRouter = (notificationServer?: any) =>
         }
       },
       {
-        body: createShipmentSchema,
+        body: createShipmentZodSchema,
         detail: {
           tags: ['shipments'],
           summary: 'Create new shipment',
@@ -447,6 +608,10 @@ export const createShipmentsRouter = (notificationServer?: any) =>
     .put(
       '/:id',
       async ({ params: { id }, body, request: { headers }, set }) => {
+        // Validate and sanitize input
+        const sanitizedBody = sanitizeRequestBody(body as any);
+        const validatedBody = updateShipmentZodSchema.parse(sanitizedBody);
+
         try {
           const session = await validateSession(headers);
 
@@ -471,11 +636,11 @@ export const createShipmentsRouter = (notificationServer?: any) =>
           }
 
           // Validate assignedTo user exists if provided
-          if (body.assignedTo) {
+          if (validatedBody.assignedTo) {
             const assignedUser = await db
               .select({ id: user.id, tenantId: user.tenantId })
               .from(user)
-              .where(eq(user.id, body.assignedTo))
+              .where(eq(user.id, validatedBody.assignedTo))
               .limit(1);
 
             if (assignedUser.length === 0) {
@@ -500,15 +665,75 @@ export const createShipmentsRouter = (notificationServer?: any) =>
           }
 
           const updateData = {
-            ...body,
+            ...validatedBody,
             updatedAt: new Date(),
           };
 
-          const [updatedShipment] = await db
-            .update(shipment)
-            .set(updateData)
-            .where(eq(shipment.id, id))
-            .returning();
+          let updatedShipment;
+          try {
+            [updatedShipment] = await db
+              .update(shipment)
+              .set(updateData)
+              .where(eq(shipment.id, id))
+              .returning();
+          } catch (dbError: any) {
+            // Drizzle ORM wraps database errors, so check both the error and its cause
+            const actualError = dbError.cause || dbError;
+
+            // Handle duplicate tracking number error
+            if (actualError.code === '23505') {
+              if (
+                actualError.constraint === 'shipments_tracking_number_unique'
+              ) {
+                logger.warn('Duplicate tracking number attempt during update', {
+                  trackingNumber: validatedBody.trackingNumber,
+                  detail: actualError.detail,
+                });
+                set.status = 409;
+                return {
+                  success: false,
+                  error: `Tracking number ${validatedBody.trackingNumber} already exists in the system`,
+                };
+              }
+              // Handle other unique constraint violations
+              logger.error('Unique constraint violation during update', {
+                constraint: actualError.constraint,
+                detail: actualError.detail,
+              });
+              set.status = 409;
+              return {
+                success: false,
+                error: 'A shipment with this information already exists',
+              };
+            }
+
+            // Handle foreign key violations
+            if (actualError.code === '23503') {
+              logger.error('Foreign key violation during update', {
+                constraint: actualError.constraint,
+                detail: actualError.detail,
+              });
+              set.status = 400;
+              return {
+                success: false,
+                error:
+                  'Invalid reference: The specified user or tenant does not exist',
+              };
+            }
+
+            // Log unexpected database errors
+            logger.error('Database error updating shipment', {
+              code: actualError.code,
+              message: actualError.message,
+              constraint: actualError.constraint,
+            });
+
+            set.status = 500;
+            return {
+              success: false,
+              error: 'Failed to update shipment due to a database error',
+            };
+          }
 
           return {
             success: true,
@@ -523,7 +748,7 @@ export const createShipmentsRouter = (notificationServer?: any) =>
       },
       {
         params: t.Object({ id: t.String() }),
-        body: updateShipmentSchema,
+        body: updateShipmentZodSchema,
         detail: {
           tags: ['shipments'],
           summary: 'Update shipment',
@@ -555,6 +780,7 @@ export const createShipmentsRouter = (notificationServer?: any) =>
               id: shipment.id,
               isActive: shipment.isActive,
               userId: shipment.userId,
+              trackingNumber: shipment.trackingNumber,
             })
             .from(shipment)
             .where(and(...buildShipmentConditions(session, id)))
@@ -575,7 +801,13 @@ export const createShipmentsRouter = (notificationServer?: any) =>
             };
           }
 
-          // Soft delete the shipment
+          // Delete from tracking provider
+          const { TrackingService } = await import('../services/tracking');
+          await TrackingService.deleteTracking(
+            existingShipment[0].trackingNumber
+          );
+
+          // Soft delete the shipment from database
           const [deletedShipment] = await db
             .update(shipment)
             .set({
@@ -642,6 +874,7 @@ export const createShipmentsRouter = (notificationServer?: any) =>
     )
 
     // Track by white label code (public endpoint)
+    .use(createRateLimit('public'))
     .get(
       '/track/:code',
       async ({ params: { code }, set }) => {
@@ -755,15 +988,15 @@ export const createShipmentsRouter = (notificationServer?: any) =>
       }
     )
 
-    // Webhook endpoint for carrier updates
+    // Webhook endpoint for tracking provider updates
+    .use(createRateLimit('webhook'))
     .post(
-      '/webhook/:carrier',
-      async ({ params: { carrier }, body, set }) => {
+      '/webhook/:provider',
+      async ({ params: { provider }, body, set }) => {
         try {
-          logger.info(`Received webhook from ${carrier}`, body);
+          logger.info(`Received webhook from ${provider}`, body);
 
           // Find shipment by tracking number from webhook payload
-          // This will vary by carrier - simplified example
           const trackingNumber =
             (body as any).tracking_number || (body as any).trackingNumber;
 
@@ -772,13 +1005,19 @@ export const createShipmentsRouter = (notificationServer?: any) =>
             return { success: false, error: 'No tracking number in webhook' };
           }
 
+          // Validate provider
+          if (provider !== 'track123' && provider !== 'shippo') {
+            set.status = 400;
+            return { success: false, error: 'Invalid tracking provider' };
+          }
+
           const shipmentData = await db
             .select()
             .from(shipment)
             .where(
               and(
                 eq(shipment.trackingNumber, trackingNumber),
-                eq(shipment.carrier, carrier as Carrier)
+                eq(shipment.trackingProvider, provider)
               )
             )
             .limit(1);
@@ -790,19 +1029,21 @@ export const createShipmentsRouter = (notificationServer?: any) =>
 
           const currentShipment = shipmentData[0];
 
-          // Extract status and event data from webhook (carrier-specific logic needed)
+          // Extract status and event data from webhook (provider-specific logic needed)
           const newEvent = {
             timestamp: new Date().toISOString(),
             status: (body as any).status || 'unknown',
             description: (body as any).description || 'Status update',
             location: (body as any).location,
-            carrier: carrier,
+            carrier: currentShipment.carrier || 'unknown',
           };
 
           const updatedEvents = [
             ...(currentShipment.trackingEvents || []),
             newEvent,
           ];
+
+          const previousStatus = currentShipment.status;
 
           // Update shipment with new event and webhook data
           await db
@@ -817,38 +1058,65 @@ export const createShipmentsRouter = (notificationServer?: any) =>
             })
             .where(eq(shipment.id, currentShipment.id));
 
-          // Send notification if needed
-          if (
-            notificationServer &&
-            (newEvent.status === 'delivered' || newEvent.status === 'exception')
-          ) {
-            const notification = {
-              id: crypto.randomUUID(),
-              type:
-                newEvent.status === 'delivered'
-                  ? ('success' as const)
-                  : ('warning' as const),
-              title: `Shipment ${newEvent.status}`,
-              message: `Tracking ${trackingNumber} is ${newEvent.status}`,
-              timestamp: Date.now(),
-              userId: currentShipment.userId,
-              tenantId: currentShipment.tenantId || undefined,
-              data: {
-                shipmentId: currentShipment.id,
+          // Send notifications for status changes
+          if (previousStatus !== newEvent.status) {
+            try {
+              const { ShipmentNotificationService } = await import(
+                '../services/shipment-notifications'
+              );
+
+              const customer = {
+                email: currentShipment.customerEmail || '',
+                phone: currentShipment.customerPhone || undefined,
+                whatsapp: currentShipment.customerWhatsApp || undefined,
+                name: currentShipment.customerName || 'Customer',
+              };
+
+              // Send appropriate notification based on status
+              if (newEvent.status === 'delivered') {
+                await ShipmentNotificationService.notifyDelivery(
+                  currentShipment,
+                  customer,
+                  newEvent.location || 'Delivery address',
+                  ShipmentNotificationService.getDomainForTenant(
+                    currentShipment.tenantId || undefined
+                  )
+                );
+              } else {
+                // For all other status changes, send status change notification
+                // This includes in-app notifications for assigned users
+                await ShipmentNotificationService.notifyStatusChange(
+                  currentShipment,
+                  customer,
+                  ShipmentNotificationService.getDomainForTenant(
+                    currentShipment.tenantId || undefined
+                  )
+                );
+              }
+
+              // Update notification tracking in shipment
+              await db
+                .update(shipment)
+                .set({
+                  lastNotificationSent: new Date(),
+                  notificationCount: currentShipment.notificationCount + 1,
+                })
+                .where(eq(shipment.id, currentShipment.id));
+
+              logger.info('Notification sent for webhook update', {
+                trackingNumber,
+                previousStatus,
+                newStatus: newEvent.status,
+              });
+            } catch (notificationError) {
+              logger.error('Failed to send notification for webhook update', {
                 trackingNumber,
                 status: newEvent.status,
-              },
-            };
-
-            await notificationServer.sendToUser(
-              currentShipment.userId,
-              notification
-            );
-            if (currentShipment.tenantId) {
-              await notificationServer.sendToTenant(
-                currentShipment.tenantId,
-                notification
-              );
+                error:
+                  notificationError instanceof Error
+                    ? notificationError.message
+                    : 'Unknown error',
+              });
             }
           }
 
@@ -860,20 +1128,20 @@ export const createShipmentsRouter = (notificationServer?: any) =>
         }
       },
       {
-        params: t.Object({ carrier: t.String() }),
+        params: t.Object({ provider: t.String() }),
         body: t.Any(),
         detail: {
           tags: ['shipments'],
-          summary: 'Webhook endpoint for carrier updates',
+          summary: 'Webhook endpoint for tracking provider updates',
           description:
-            'Receive real-time status updates from shipping carriers. Processes webhook data and updates shipment status.',
+            'Receive real-time status updates from tracking providers (track123 or shippo). Processes webhook data and updates shipment status.',
         },
       }
     )
 
-    // Manual tracking update endpoint
+    // Retrack - Fetch fresh tracking data and update shipment
     .post(
-      '/:id/track',
+      '/:id/retrack',
       async ({ params: { id }, request: { headers }, set }) => {
         try {
           const session = await validateSession(headers);
@@ -891,35 +1159,112 @@ export const createShipmentsRouter = (notificationServer?: any) =>
 
           const currentShipment = shipmentData[0];
 
+          // Fetch fresh tracking data
           const { TrackingService } = await import('../services/tracking');
           const trackingData = await TrackingService.trackShipment(
-            currentShipment.carrier,
             currentShipment.trackingNumber
           );
 
-          if (!trackingData) {
-            return { success: false, error: 'Unable to fetch tracking data' };
+          if (!trackingData.success) {
+            return {
+              success: false,
+              error: trackingData.error || 'Unable to fetch tracking data',
+            };
           }
 
-          await db
+          const previousStatus = currentShipment.status;
+          const newStatus = trackingData.status as ShipmentStatus;
+
+          // Update shipment with fresh data
+          const [updated] = await db
             .update(shipment)
             .set({
-              status: trackingData.status as ShipmentStatus,
+              carrier: trackingData.carrier || currentShipment.carrier,
+              status: newStatus,
               currentLocation: trackingData.currentLocation,
               estimatedDelivery: trackingData.estimatedDelivery,
               trackingEvents: trackingData.events,
               lastTracked: new Date(),
               updatedAt: new Date(),
             })
-            .where(eq(shipment.id, id));
+            .where(eq(shipment.id, id))
+            .returning();
+
+          // Send notifications if status changed
+          if (previousStatus !== newStatus) {
+            try {
+              const { ShipmentNotificationService } = await import(
+                '../services/shipment-notifications'
+              );
+
+              const customer = {
+                email: currentShipment.customerEmail || '',
+                phone: currentShipment.customerPhone || undefined,
+                whatsapp: currentShipment.customerWhatsApp || undefined,
+                name: currentShipment.customerName || 'Customer',
+              };
+
+              // Send appropriate notification based on status
+              if (newStatus === 'delivered') {
+                await ShipmentNotificationService.notifyDelivery(
+                  currentShipment,
+                  customer,
+                  trackingData.currentLocation || 'Delivery address',
+                  ShipmentNotificationService.getDomainForTenant(
+                    currentShipment.tenantId || undefined
+                  )
+                );
+              } else {
+                // For all other status changes, send status change notification
+                // This includes in-app notifications for assigned users
+                await ShipmentNotificationService.notifyStatusChange(
+                  currentShipment,
+                  customer,
+                  ShipmentNotificationService.getDomainForTenant(
+                    currentShipment.tenantId || undefined
+                  )
+                );
+              }
+
+              // Update notification tracking
+              await db
+                .update(shipment)
+                .set({
+                  lastNotificationSent: new Date(),
+                  notificationCount: currentShipment.notificationCount + 1,
+                })
+                .where(eq(shipment.id, id));
+
+              logger.info('Notification sent for manual tracking update', {
+                trackingNumber: currentShipment.trackingNumber,
+                previousStatus,
+                newStatus,
+              });
+            } catch (notificationError) {
+              logger.error(
+                'Failed to send notification for manual tracking update',
+                {
+                  trackingNumber: currentShipment.trackingNumber,
+                  error:
+                    notificationError instanceof Error
+                      ? notificationError.message
+                      : 'Unknown error',
+                }
+              );
+            }
+          }
 
           return {
             success: true,
-            data: trackingData,
-            message: 'Tracking data updated successfully',
+            data: {
+              shipment: updated,
+              tracking: trackingData,
+              statusChanged: previousStatus !== newStatus,
+            },
+            message: 'Tracking data refreshed successfully',
           };
         } catch (err) {
-          logger.error('Error updating tracking data', err);
+          logger.error('Error retracking shipment', err);
           set.status = 500;
           return { success: false, error: 'Internal server error' };
         }
@@ -928,9 +1273,9 @@ export const createShipmentsRouter = (notificationServer?: any) =>
         params: t.Object({ id: t.String() }),
         detail: {
           tags: ['shipments'],
-          summary: 'Manual tracking update',
+          summary: 'Retrack shipment',
           description:
-            'Manually refresh tracking data from carrier APIs for a specific shipment.',
+            'Fetch fresh tracking data from the provider and update the shipment.',
         },
       }
     )
@@ -942,27 +1287,13 @@ export const createShipmentsRouter = (notificationServer?: any) =>
         try {
           const session = await validateSession(headers);
 
-          const allProviders = ProvidersService.getAllProviders();
-          const activeProviders = ProvidersService.getActiveProviders();
-
-          const providerStatus = Object.entries(allProviders).map(
-            ([carrier, config]) => ({
-              carrier,
-              name: config.name,
-              isActive: config.isActive,
-              apiEndpoint: config.apiEndpoint,
-              supportedServices: config.supportedServices,
-              trackingUrlExample: config.trackingUrl('1234567890'),
-              hasWebhook: !!config.webhookUrl,
-            })
-          );
-
           return {
             success: true,
             data: {
-              providers: providerStatus,
-              activeCount: Object.keys(activeProviders).length,
-              totalCount: Object.keys(allProviders).length,
+              track123: {
+                isActive: !!env.TRACK123_API_KEY,
+                endpoint: env.TRACK123_API_ENDPOINT,
+              },
             },
           };
         } catch (err) {
@@ -1002,17 +1333,13 @@ export const createShipmentsRouter = (notificationServer?: any) =>
             return { success: false, error: 'Shipment not found' };
           }
 
-          const { trackingNumber, carrier } = shipmentData[0];
-          const trackingUrl = ProvidersService.getTrackingUrl(
-            carrier,
-            trackingNumber
-          );
+          const { trackingNumber } = shipmentData[0];
+          const trackingUrl = `https://www.track123.com/track/${trackingNumber}`;
 
           return {
             success: true,
             data: {
               trackingUrl,
-              carrier,
               trackingNumber,
             },
           };
@@ -1101,6 +1428,140 @@ export const createShipmentsRouter = (notificationServer?: any) =>
           summary: 'Force cleanup delivered shipments (Admin only)',
           description:
             'Immediately delete delivered shipments older than specified days',
+        },
+      }
+    )
+
+    // Get notification history for a shipment
+    .get(
+      '/:id/notifications',
+      async ({ params: { id }, request: { headers }, set }) => {
+        try {
+          const session = await validateSession(headers);
+
+          // Check if shipment exists and user has access
+          const shipmentData = await db
+            .select({ id: shipment.id })
+            .from(shipment)
+            .where(and(...buildShipmentConditions(session, id)))
+            .limit(1);
+
+          if (shipmentData.length === 0) {
+            set.status = 404;
+            return { success: false, error: 'Shipment not found' };
+          }
+
+          const { ShipmentNotificationService } = await import(
+            '../services/shipment-notifications'
+          );
+          const history =
+            await ShipmentNotificationService.getNotificationHistory(id);
+
+          return {
+            success: true,
+            data: history,
+          };
+        } catch (err) {
+          logger.error('Error fetching notification history', err);
+          set.status = 500;
+          return { success: false, error: 'Internal server error' };
+        }
+      },
+      {
+        params: t.Object({ id: t.String() }),
+        detail: {
+          tags: ['shipments'],
+          summary: 'Get notification history for shipment',
+          description:
+            'Get the history of all notifications sent for a specific shipment',
+        },
+      }
+    )
+
+    // Retry failed notification
+    .post(
+      '/:id/notifications/retry',
+      async ({ params: { id }, body, request: { headers }, set }) => {
+        try {
+          const session = await validateSession(headers);
+
+          if (!canManageShipments(session)) {
+            set.status = 403;
+            return {
+              success: false,
+              error: 'Only admins and moderators can retry notifications',
+            };
+          }
+
+          const shipmentData = await db
+            .select()
+            .from(shipment)
+            .where(and(...buildShipmentConditions(session, id)))
+            .limit(1);
+
+          if (shipmentData.length === 0) {
+            set.status = 404;
+            return { success: false, error: 'Shipment not found' };
+          }
+
+          const currentShipment = shipmentData[0];
+
+          if (!currentShipment.customerEmail) {
+            set.status = 400;
+            return {
+              success: false,
+              error: 'No customer email configured for this shipment',
+            };
+          }
+
+          const { channel } = body as { channel: 'email' | 'sms' | 'whatsapp' };
+
+          const { ShipmentNotificationService } = await import(
+            '../services/shipment-notifications'
+          );
+
+          const customer = {
+            email: currentShipment.customerEmail,
+            phone: currentShipment.customerPhone || undefined,
+            whatsapp: currentShipment.customerWhatsApp || undefined,
+            name: currentShipment.customerName || 'Customer',
+          };
+
+          const result =
+            await ShipmentNotificationService.retryFailedNotification(
+              currentShipment,
+              customer,
+              channel,
+              ShipmentNotificationService.getDomainForTenant(
+                currentShipment.tenantId || undefined
+              )
+            );
+
+          return {
+            success: true,
+            data: result,
+            message: 'Notification retry completed',
+          };
+        } catch (err) {
+          logger.error('Error retrying notification', err);
+          set.status = 500;
+          return { success: false, error: 'Internal server error' };
+        }
+      },
+      {
+        params: t.Object({ id: t.String() }),
+        body: t.Object({
+          channel: t.Union([
+            t.Literal('email'),
+            t.Literal('sms'),
+            t.Literal('whatsapp'),
+          ]),
+        }),
+        detail: {
+          tags: ['shipments'],
+          summary: 'Retry failed notification',
+          description:
+            'Retry sending a failed notification for a specific channel',
         },
       }
     )

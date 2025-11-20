@@ -119,8 +119,9 @@ export function ShipmentsPageClient() {
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [newShipment, setNewShipment] = useState({
     trackingNumber: '',
-    carrier: '',
     assignedTo: '',
+    // Carrier is auto-detected by Track123 or determined by Shippo
+    // Tracking provider is configured in .env (DEFAULT_TRACKING_PROVIDER)
   });
 
   // Helper function to calculate stats from current shipments data
@@ -161,13 +162,19 @@ export function ShipmentsPageClient() {
         .length,
     }));
 
-    const carrierBreakdown = ['fedex', 'ups', 'usps', 'dhl', 'shippo'].map(
-      (carrier) => ({
-        carrier,
-        count: shipmentsData.filter((shipment) => shipment.carrier === carrier)
-          .length,
-      })
-    );
+    // Group by actual carriers (FedEx, UPS, etc.), not tracking providers
+    const carrierBreakdown = [
+      'fedex',
+      'ups',
+      'usps',
+      'dhl',
+      'china_post',
+      'other',
+    ].map((carrier) => ({
+      carrier,
+      count: shipmentsData.filter((shipment) => shipment.carrier === carrier)
+        .length,
+    }));
 
     return {
       overview: {
@@ -196,6 +203,7 @@ export function ShipmentsPageClient() {
       if (response.data && response.data.success) {
         const shipmentsData = response.data.data as Shipment[];
         console.log('Successfully fetched shipments:', shipmentsData.length);
+        console.log('Shipments data:', shipmentsData);
         setShipments(shipmentsData);
         setStats(calculateStatsFromShipments(shipmentsData));
         setStatsLoading(false);
@@ -266,6 +274,31 @@ export function ShipmentsPageClient() {
     }
   };
 
+  const handleRetrack = async (shipmentId: string) => {
+    try {
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/shipments/${shipmentId}/retrack`,
+        {
+          method: 'POST',
+          credentials: 'include',
+        }
+      );
+
+      const data = await response.json();
+
+      if (!data.success) {
+        toast.error(data.error || 'Failed to refresh tracking data');
+        return;
+      }
+
+      toast.success('Tracking data refreshed successfully');
+      fetchShipments(); // Reload the shipments list
+    } catch (error) {
+      console.error('Error retracking:', error);
+      toast.error('Failed to refresh tracking data');
+    }
+  };
+
   const getStatusBadgeColor = (status: string) => {
     switch (status) {
       case 'pending':
@@ -320,36 +353,56 @@ export function ShipmentsPageClient() {
   };
 
   const handleCreateShipment = async () => {
-    if (!newShipment.trackingNumber || !newShipment.carrier) {
-      toast.error('Please fill in all required fields');
+    if (!newShipment.trackingNumber) {
+      toast.error('Please enter a tracking number');
       return;
     }
 
     try {
       const payload = {
         trackingNumber: newShipment.trackingNumber,
-        carrier: newShipment.carrier as
-          | 'fedex'
-          | 'ups'
-          | 'usps'
-          | 'dhl'
-          | 'shippo',
+        // Carrier is optional - Track123 auto-detects, Shippo determines from tracking number
         ...(newShipment.assignedTo && { assignedTo: newShipment.assignedTo }),
       };
 
       const response = await api.shipments.post(payload);
 
+      console.log('Create shipment response:', {
+        status: response.status,
+        data: response.data,
+        error: response.error,
+      });
+
       if (response.data && response.data.success) {
         toast.success('Shipment created successfully');
-        setNewShipment({ trackingNumber: '', carrier: '', assignedTo: '' });
+        setNewShipment({ trackingNumber: '', assignedTo: '' });
         setShowCreateDialog(false);
         fetchShipments();
       } else {
         // Show user-friendly error messages
         const errorMessage =
-          response.data?.error || 'Failed to create shipment';
+          response.data?.error || response.error || 'Failed to create shipment';
 
-        if (errorMessage.includes('Invalid tracking number')) {
+        console.error('Shipment creation failed:', errorMessage);
+
+        // Check for duplicate tracking number (409 Conflict)
+        if (
+          response.status === 409 ||
+          errorMessage.includes('already exists')
+        ) {
+          toast.error('Duplicate Tracking Number', {
+            description:
+              'This tracking number already exists in the system. Each tracking number can only be added once.',
+          });
+        } else if (
+          errorMessage.includes('not found in carrier system') ||
+          errorMessage.includes('not yet active')
+        ) {
+          toast.error('Tracking Number Not Found', {
+            description:
+              'This tracking number was not found in the carrier system. It may be invalid or not yet active. Please verify the number and try again later.',
+          });
+        } else if (errorMessage.includes('Invalid tracking number')) {
           toast.error('Invalid Tracking Number', {
             description:
               "The tracking number you entered could not be found in the carrier's system. Please double-check the number and try again.",
@@ -363,6 +416,14 @@ export function ShipmentsPageClient() {
           toast.error('User Assignment Failed', {
             description:
               'The selected user could not be found. Please refresh the page and try again.',
+          });
+        } else if (
+          errorMessage.includes('API is not configured') ||
+          errorMessage.includes('API key is missing')
+        ) {
+          toast.error('Tracking Provider Not Configured', {
+            description:
+              'The tracking provider is not properly configured. Please contact your administrator.',
           });
         } else {
           toast.error('Creation Failed', {
@@ -471,10 +532,7 @@ export function ShipmentsPageClient() {
             Manage and track your shipments
           </p>
         </div>
-        <div className='flex gap-2'>
-          <Button onClick={fetchShipments} variant='outline' size='sm'>
-            Refresh
-          </Button>
+        <div>
           <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
             <DialogTrigger asChild>
               <Button size='sm'>
@@ -486,8 +544,8 @@ export function ShipmentsPageClient() {
               <DialogHeader>
                 <DialogTitle>Create New Shipment</DialogTitle>
                 <DialogDescription>
-                  Add a new shipment to track its progress. The whitelabel code
-                  will be generated automatically.
+                  Add a new shipment to track its progress. The carrier will be
+                  automatically detected from the tracking number.
                 </DialogDescription>
               </DialogHeader>
               <div className='space-y-4'>
@@ -495,7 +553,7 @@ export function ShipmentsPageClient() {
                   <Label htmlFor='tracking-number'>Tracking Number *</Label>
                   <Input
                     id='tracking-number'
-                    placeholder='Enter tracking number'
+                    placeholder='Enter tracking number (e.g., 1Z999AA10123456784)'
                     value={newShipment.trackingNumber}
                     onChange={(e) =>
                       setNewShipment({
@@ -504,25 +562,10 @@ export function ShipmentsPageClient() {
                       })
                     }
                   />
-                </div>
-                <div className='space-y-2'>
-                  <Label htmlFor='carrier'>Carrier *</Label>
-                  <Select
-                    value={newShipment.carrier}
-                    onValueChange={(value) =>
-                      setNewShipment({ ...newShipment, carrier: value })
-                    }>
-                    <SelectTrigger>
-                      <SelectValue placeholder='Select carrier' />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value='fedex'>FedEx</SelectItem>
-                      <SelectItem value='ups'>UPS</SelectItem>
-                      <SelectItem value='usps'>USPS</SelectItem>
-                      <SelectItem value='dhl'>DHL</SelectItem>
-                      <SelectItem value='shippo'>Shippo</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <p className='text-xs text-muted-foreground'>
+                    The carrier will be automatically detected from the tracking
+                    number format
+                  </p>
                 </div>
                 <div className='space-y-2'>
                   <Label htmlFor='assigned-to'>Assign To</Label>
@@ -669,7 +712,7 @@ export function ShipmentsPageClient() {
             loading,
             onShipmentClick: handleShipmentClick,
             onViewTracking: handleViewTracking,
-            onRefreshTracking: handleRefreshTracking,
+            onRetrack: handleRetrack,
             onDelete: handleDelete,
           });
 
@@ -855,13 +898,7 @@ export function ShipmentsPageClient() {
               </div>
 
               {/* Action Buttons */}
-              <div className='grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t'>
-                <Button
-                  onClick={() => handleRefreshTracking(selectedShipment.id)}
-                  variant='outline'
-                  className='w-full'>
-                  Refresh Tracking
-                </Button>
+              <div className='pt-4 border-t'>
                 <Button
                   onClick={() => setSheetOpen(false)}
                   variant='outline'

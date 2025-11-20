@@ -4,9 +4,14 @@
   "private": true,
   "scripts": {
     "build": "turbo build",
+    "build:prod": "NODE_ENV=production turbo build",
     "dev": "turbo dev",
     "lint": "turbo lint",
-    "format": "prettier --write \"**/*.{ts,tsx,md}\""
+    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
+    "start:api": "cd apps/api && bun start",
+    "start:admin": "cd apps/admin && bun start",
+    "start:all": "concurrently \"npm run start:api\" \"npm run start:admin\"",
+    "validate:env": "cd apps/api && bun run validate:env && cd ../admin && bun run validate:env"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.11",

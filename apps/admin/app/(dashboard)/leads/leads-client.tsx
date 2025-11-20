@@ -153,7 +153,12 @@ export function LeadsPageClient() {
       console.log('Leads response error:', response.error);
 
       if (response.data && response.data.success) {
-        const leadsData = response.data.data as Lead[];
+        // Map API response to Lead type with correct field names
+        const leadsData = (response.data.data || []).map((lead: any) => ({
+          ...lead,
+          userName: lead.createdByUser || lead.userName || null,
+          userEmail: lead.createdByEmail || lead.userEmail || null,
+        })) as Lead[];
         console.log('Successfully fetched leads:', leadsData.length);
         setLeads(leadsData);
         // Update stats based on the new leads data
@@ -338,43 +343,6 @@ export function LeadsPageClient() {
         <div>
           <h1 className='text-3xl font-bold tracking-tight'>Leads</h1>
           <p className='text-muted-foreground'>Manage and track your leads</p>
-        </div>
-        <div className='flex gap-2'>
-          <Button
-            onClick={async () => {
-              try {
-                const response = await api.get();
-                console.log('API Test:', response.data);
-                toast.success('API connection working!');
-              } catch (error) {
-                console.error('API Test failed:', error);
-                toast.error('API connection failed');
-              }
-            }}
-            variant='outline'
-            size='sm'>
-            Test API
-          </Button>
-          <Button
-            onClick={async () => {
-              try {
-                const response = await api.leads.test.get();
-                console.log('Leads Test:', response.data);
-                toast.success(
-                  `Leads test: ${response.data?.count || 0} leads found`
-                );
-              } catch (error) {
-                console.error('Leads Test failed:', error);
-                toast.error('Leads test failed');
-              }
-            }}
-            variant='outline'
-            size='sm'>
-            Test Leads
-          </Button>
-          <Button onClick={fetchLeads} variant='outline' size='sm'>
-            Refresh
-          </Button>
         </div>
       </div>
 

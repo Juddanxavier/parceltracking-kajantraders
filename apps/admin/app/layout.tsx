@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 
 import '@workspace/ui/globals.css';
 import { Providers } from '@/components/providers';
+import { TopProgressBar } from '@/components/progress-bar';
 
 const fontSans = Geist({
   subsets: ['latin'],
@@ -24,6 +25,7 @@ export default function RootLayout({
     <html lang='en' suppressHydrationWarning>
       <body
         className={`${fontSans.variable} ${fontMono.variable} font-sans antialiased `}>
+        <TopProgressBar />
         <Providers>{children}</Providers>
       </body>
     </html>

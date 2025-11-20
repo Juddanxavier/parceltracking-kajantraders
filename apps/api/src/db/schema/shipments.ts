@@ -15,12 +15,18 @@ import { z } from 'zod';
 import { user } from './user';
 import { tenant } from './tenant';
 
+// Actual shipping carriers (auto-detected by Track123 or specified for Shippo)
 export const carrierEnum = pgEnum('carrier', [
   'fedex',
   'ups',
-  'dhl',
   'usps',
-  'shippo',
+  'dhl',
+  'china_post',
+  'sf_express',
+  'yunexpress',
+  '4px',
+  'yanwen',
+  'other',
 ]);
 
 export const shipmentStatusEnum = pgEnum('shipment_status', [
@@ -53,10 +59,15 @@ export const shipment = pgTable(
     assignedTo: text('assigned_to').references(() => user.id, {
       onDelete: 'set null',
     }),
-    trackingNumber: text('tracking_number').notNull(),
+    trackingNumber: text('tracking_number').notNull().unique(),
     whitelabelCode: text('whitelabel_code').notNull().unique(),
     slug: text('slug').notNull().unique(), // URL-friendly slug for tracking
-    carrier: carrierEnum('carrier').notNull(),
+
+    // Actual carrier (FedEx, UPS, etc.) - auto-detected by Track123 or specified for Shippo
+    carrier: carrierEnum('carrier'),
+
+    // Which API provider is being used (set automatically based on DEFAULT_TRACKING_PROVIDER)
+    trackingProvider: text('tracking_provider').notNull().default('track123'), // 'track123' or 'shippo'
 
     // Addresses as JSON (populated from carrier API)
     originAddress: json('origin_address').$type<{
@@ -95,6 +106,21 @@ export const shipment = pgTable(
     webhookData: json('webhook_data').$type<Record<string, any>>(),
     lastTracked: timestamp('last_tracked'),
 
+    // Customer notification fields
+    customerName: text('customer_name'),
+    customerEmail: text('customer_email'),
+    customerPhone: text('customer_phone'),
+    customerWhatsApp: text('customer_whatsapp'),
+    notificationPreferences: json('notification_preferences').$type<{
+      email: boolean;
+      sms: boolean;
+      whatsapp: boolean;
+    }>(),
+
+    // Notification tracking
+    lastNotificationSent: timestamp('last_notification_sent'),
+    notificationCount: integer('notification_count').default(0).notNull(),
+
     // Metadata
     metadata: json('metadata').$type<Record<string, any>>(),
     accessCount: integer('access_count').default(0).notNull(),
@@ -125,6 +151,15 @@ export const shipment = pgTable(
     slugIdx: index('shipment_slug_idx').on(table.slug),
     carrierIdx: index('shipment_carrier_idx').on(table.carrier),
     statusIdx: index('shipment_status_idx').on(table.status),
+    customerEmailIdx: index('shipment_customer_email_idx').on(
+      table.customerEmail
+    ),
+    customerPhoneIdx: index('shipment_customer_phone_idx').on(
+      table.customerPhone
+    ),
+    lastNotificationSentIdx: index('shipment_last_notification_sent_idx').on(
+      table.lastNotificationSent
+    ),
     createdAtIdx: index('shipment_created_at_idx').on(table.createdAt),
   })
 );
@@ -148,7 +183,21 @@ export const trackingEventSchema = z.object({
 
 export const insertShipmentSchema = z.object({
   trackingNumber: z.string().min(1),
-  carrier: z.enum(['fedex', 'ups', 'dhl', 'usps', 'shippo']),
+  // Carrier is optional - Track123 auto-detects it, Shippo may require it
+  carrier: z
+    .enum([
+      'fedex',
+      'ups',
+      'usps',
+      'dhl',
+      'china_post',
+      'sf_express',
+      'yunexpress',
+      '4px',
+      'yanwen',
+      'other',
+    ])
+    .optional(),
 });
 
 export const updateShipmentSchema = insertShipmentSchema.partial();
@@ -181,4 +230,15 @@ export type ShipmentStatus =
   | 'delivered'
   | 'exception'
   | 'cancelled';
-export type Carrier = 'fedex' | 'ups' | 'dhl' | 'usps' | 'shippo';
+export type Carrier =
+  | 'fedex'
+  | 'ups'
+  | 'usps'
+  | 'dhl'
+  | 'china_post'
+  | 'sf_express'
+  | 'yunexpress'
+  | '4px'
+  | 'yanwen'
+  | 'other';
+export type TrackingProvider = 'track123' | 'shippo';
